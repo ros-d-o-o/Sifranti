@@ -3,6 +3,7 @@
 const express = require('express');
 const {
   detectPotentialDuplicates,
+  scanExistingDuplicates,
   suggestArticleCategory
 } = require('../services/sifrantiDecisionService');
 
@@ -20,6 +21,16 @@ function createAiDecisionsRoutes() {
       return res.json(result);
     } catch (err) {
       return res.status(500).json({ ok: false, skipped: false, reason: err.message, duplicates: [] });
+    }
+  });
+
+  router.post('/scan-duplicates', async (req, res) => {
+    try {
+      const { entityType = 'PARTNER', q = '', limit = 60 } = req.body || {};
+      const result = await scanExistingDuplicates({ entityType, q, limit });
+      return res.json(result);
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message, exactGroups: [], aiGroups: [] });
     }
   });
 

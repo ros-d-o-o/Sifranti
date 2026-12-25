@@ -24,6 +24,7 @@ const SIDEBAR_MENU_GROUPS = [
     icon: '🗂️',
     items: [
       { menuKey: 'mnuSplosniPartnerji', label: 'Partnerji', href: '/sifranti/partnerji' },
+      { menuKey: 'mnuSplosniGosti', label: 'Gostje (GOST)', href: '/sifranti/gosti' },
       { menuKey: 'mnuSplosniStrm', label: 'Stroškovna mesta (STRM)', href: '/sifranti/strm' },
       { menuKey: 'mnuSplosniOsebje', label: 'Osebje', href: '/sifranti/osebje' },
       { menuKey: 'mnuSplosniTarife', label: 'Tarife (DDV)', href: '/sifranti/tarife' },

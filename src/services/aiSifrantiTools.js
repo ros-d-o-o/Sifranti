@@ -850,55 +850,167 @@ function getSifrantiAiTools({ sifrantiService }) {
     },
     {
       name: 'preveri_partnerja_vies_in_duplikate',
-      label: 'VIES kontrola in AI detekcija duplikatov / NIVO3',
+      label: 'VIES kontrola in AI detekcija duplikatov (Partnerji, Gostje, NIVO4)',
       mode: 'read',
       description:
-        'Preveri EU davčno številko partnerja v uradnem sistemu VIES, poišče potencialne duplikate partnerja ali artikla NIVO4 prek Gemini Decisions API ter za nov artikel NIVO4 predlaga najprimernejšo skupino NIVO3.',
+        'Preveri EU davčno številko partnerja v sistemu VIES, poišče 100% in AI duplikate za PARTNER (NAZIV, NAS_ULICA, NAZIVPOSTA, DAVCNAST brez DAVCNASTSKUPINA), GOST (100%: ID_OS_DOK ali PRIIMEK + DAT_ROJSTVA; AI: IME, SPOL, PRIIMEK, NAS_ULICA, NAS_KRAJ, EMAIL) ali NIVO4, ter opcijsko poskenira celotno bazo za duplikate (`skenirajBazo: true`).',
       parameters: {
         type: 'object',
         properties: {
-          entityType: { type: 'string', enum: ['PARTNER', 'NIVO4'], description: 'Tip entitete: PARTNER ali NIVO4' },
-          naziv: { type: 'string', description: 'Predlagani naziv partnerja ali novega artikla' },
-          davcnaSt: { type: 'string', description: 'EU davčna številka za VIES kontrolo (npr. SI12345678; za PARTNER)' }
+          entityType: { type: 'string', enum: ['PARTNER', 'GOST', 'NIVO4'], description: 'Tip entitete: PARTNER, GOST ali NIVO4' },
+          skenirajBazo: { type: 'boolean', description: 'Če true (za PARTNER ali GOST), poskenira obstoječe zapise v bazi in vrne 100% ter AI skupine duplikatov.' },
+          q: { type: 'string', description: 'Opcijski filter pri skeniranju baze (npr. priimek, kraj, naziv)' },
+          naziv: { type: 'string', description: 'Predlagani naziv partnerja, gosta ali novega artikla' },
+          davcnaSt: { type: 'string', description: 'EU davčna številka za VIES kontrolo in primerjavo (npr. SI12345678; za PARTNER)' },
+          davcnaStSkupina: { type: 'string', description: 'Davčna številka skupine (DAVCNASTSKUPINA), če je partner član davčne skupine' },
+          nasUlica: { type: 'string', description: 'Ulica in hišna številka (NAS_ULICA — za PARTNER ali GOST)' },
+          nazivPosta: { type: 'string', description: 'Pošta / kraj partnerja (NAZIVPOSTA)' },
+          priimek: { type: 'string', description: 'Priimek gosta (PRIIMEK — za GOST)' },
+          ime: { type: 'string', description: 'Ime gosta (IME — za GOST)' },
+          spol: { type: 'string', description: 'Spol gosta: M ali Z (SPOL — za GOST)' },
+          datRojstva: { type: 'string', description: 'Datum rojstva gosta dd.mm.yyyy ali yyyy-mm-dd (DAT_ROJSTVA — za GOST)' },
+          idOsDok: { type: 'string', description: 'Številka osebnega dokumenta gosta (ID_OS_DOK — za GOST)' },
+          nasKraj: { type: 'string', description: 'Kraj bivanja gosta (NAS_KRAJ — za GOST)' },
+          email: { type: 'string', description: 'E-pošta gosta (EMAIL — za GOST)' }
         },
         required: ['entityType']
       },
       execute: async (args, context) => {
         const entityType = String(args.entityType || 'PARTNER').toUpperCase();
+        if (args.skenirajBazo && (entityType === 'PARTNER' || entityType === 'GOST')) {
+          const scan = await sifrantiDecisionService.scanExistingDuplicates({
+            entityType,
+            q: String(args.q || args.priimek || args.naziv || '').trim(),
+            limit: 25
+          });
+          return {
+            ok: Boolean(scan.ok),
+            entityType,
+            scannedRows: scan.scannedRows || 0,
+            exactGroups: scan.exactGroups || [],
+            aiGroups: scan.aiGroups || [],
+            summary: scan.ok
+              ? `Skeniranje duplikatov (${entityType}, pregledanih ${scan.scannedRows} zapisov): najdenih ${(scan.exactGroups || []).length} 100% zagotovih skupin in ${(scan.aiGroups || []).length} potencialnih AI skupin.`
+              : `Napaka pri skeniranju duplikatov: ${scan.error}`
+          };
+        }
+
         const naziv = String(args.naziv || '').trim();
+        const davcnaSt = String(args.davcnaSt || '').trim();
+        const davcnaStSkupina = String(args.davcnaStSkupina || '').trim();
+        let nasUlica = String(args.nasUlica || '').trim();
+        let nazivPosta = String(args.nazivPosta || '').trim();
+        const priimek = String(args.priimek || '').trim();
+        const ime = String(args.ime || '').trim();
+        const spol = String(args.spol || '').trim();
+        const datRojstva = String(args.datRojstva || '').trim();
+        const idOsDok = String(args.idOsDok || '').trim();
+        const nasKraj = String(args.nasKraj || '').trim();
+        const email = String(args.email || '').trim();
+
         let vies = null;
-        if (entityType === 'PARTNER' && args.davcnaSt && viesService?.checkVat) {
-          vies = await viesService.checkVat(String(args.davcnaSt).trim()).catch((e) => ({ valid: false, errorMessage: e.message }));
+        if (entityType === 'PARTNER' && davcnaSt && viesService?.checkVat) {
+          vies = await viesService.checkVat(davcnaSt).catch((e) => ({ valid: false, errorMessage: e.message }));
+          if (vies?.valid && vies.address && (!nasUlica || !nazivPosta) && typeof viesService.parseAddress === 'function') {
+            const parsedAddr = viesService.parseAddress(vies.address);
+            if (!nasUlica && parsedAddr?.street) nasUlica = parsedAddr.street;
+            if (!nazivPosta && parsedAddr?.city) nazivPosta = parsedAddr.city;
+          }
         }
 
         let dupOut = null;
         let catOut = null;
-        if (naziv.length >= 2) {
-          const token = naziv.split(/\s+/).find((w) => w.length >= 3) || naziv.slice(0, 6);
-          const lookupType = entityType === 'NIVO4' ? 'nivo4' : 'partner';
-          const existingRaw = await sifrantiService.searchSifrantLookup(lookupType, token, context?.user || null, 25).catch(() => []);
-          const existing = (existingRaw || []).map((it) => ({ id: it.ID, naziv: it.NAZIV, extra: it.DAVCNAST || it.EXTRA || '' }));
+        const effectiveNaziv = naziv || (entityType === 'GOST' ? `${priimek} ${ime}`.trim() : (vies?.valid ? String(vies.name || '').trim() : ''));
+        const hasLookupInput =
+          effectiveNaziv.length >= 2 ||
+          (entityType === 'PARTNER' && davcnaSt.length >= 4) ||
+          (entityType === 'GOST' && (priimek.length >= 2 || idOsDok.length >= 3 || email.length >= 4));
+
+        if (hasLookupInput) {
+          const lookupType = entityType === 'NIVO4' ? 'nivo4' : (entityType === 'GOST' ? 'gost' : 'partner');
+          const tokens = [];
+          if (entityType === 'GOST') {
+            if (idOsDok.length >= 3) tokens.push(idOsDok.replace(/[\s\-./]+/g, ''));
+            if (priimek.length >= 2) tokens.push(priimek);
+            else if (effectiveNaziv.length >= 2) tokens.push(effectiveNaziv.split(/\s+/)[0]);
+            if (email.length >= 4) tokens.push(email);
+          } else {
+            if (effectiveNaziv.length >= 2) {
+              tokens.push(effectiveNaziv.split(/\s+/).find((w) => w.length >= 3) || effectiveNaziv.slice(0, 6));
+            }
+            if (entityType === 'PARTNER' && sifrantiDecisionService.isMeaningfulVat(davcnaSt)) {
+              const vatClean = davcnaSt.replace(/[\s-]+/g, '');
+              tokens.push(vatClean);
+              const vatDigits = vatClean.replace(/^[A-Z]{2}/i, '');
+              if (vatDigits.length >= 6 && vatDigits !== vatClean) tokens.push(vatDigits);
+            }
+          }
+          const uniqueTokens = Array.from(new Set(tokens.filter(Boolean)));
+          const lookups = await Promise.all(
+            uniqueTokens.map((tok) => sifrantiService.searchSifrantLookup(lookupType, tok, context?.user || null, 25).catch(() => []))
+          );
+          const seen = new Set();
+          const existing = [];
+          for (const batch of lookups) {
+            for (const it of batch || []) {
+              const idStr = String(it.ID ?? '').trim();
+              if (!idStr || seen.has(idStr)) continue;
+              seen.add(idStr);
+              if (entityType === 'GOST') {
+                existing.push({
+                  id: it.ID,
+                  naziv: it.NAZIV,
+                  priimek: it.PRIIMEK || '',
+                  ime: it.IME || '',
+                  spol: it.SPOL || '',
+                  datRojstva: it.DAT_ROJSTVA || '',
+                  idOsDok: it.ID_OS_DOK || '',
+                  nasUlica: it.NAS_ULICA || '',
+                  nasKraj: it.NAS_KRAJ || it.EXTRA || '',
+                  email: it.EMAIL || ''
+                });
+              } else {
+                existing.push({
+                  id: it.ID,
+                  naziv: it.NAZIV,
+                  davcna: it.DAVCNAST || '',
+                  davcnaStSkupina: it.DAVCNASTSKUPINA ?? null,
+                  nasUlica: it.NAS_ULICA || '',
+                  nazivPosta: it.NAZIVPOSTA || it.EXTRA || '',
+                  extra: it.DAVCNAST || it.EXTRA || ''
+                });
+              }
+              if (existing.length >= 30) break;
+            }
+            if (existing.length >= 30) break;
+          }
           dupOut = await sifrantiDecisionService.detectPotentialDuplicates({
             entityType,
-            candidate: { naziv, davcna: args.davcnaSt || '' },
+            candidate:
+              entityType === 'GOST'
+                ? { priimek, ime, naziv: effectiveNaziv, spol, datRojstva, idOsDok, nasUlica, nasKraj, email }
+                : { naziv: effectiveNaziv, davcna: davcnaSt, davcnaStSkupina: davcnaStSkupina || null, nasUlica, nazivPosta },
             existing
           });
-          if (entityType === 'NIVO4') {
+          if (entityType === 'NIVO4' && effectiveNaziv.length >= 2) {
             const n3Rows = await sifrantiService.searchSifrantLookup('nivo3', '', context?.user || null, 180).catch(() => []);
             const categories = (n3Rows || []).map((c) => ({ id: c.ID, naziv: c.NAZIV }));
-            catOut = await sifrantiDecisionService.suggestArticleCategory({ article: { naziv }, categories });
+            catOut = await sifrantiDecisionService.suggestArticleCategory({ article: { naziv: effectiveNaziv }, categories });
           }
         }
 
+        const dups = dupOut?.duplicates || [];
+        const exactCount = dups.filter((d) => d.exactMatch || d.exactVatMatch).length;
         return {
           ok: true,
           entityType,
-          vies: vies ? { valid: Boolean(vies.valid), vatId: vies.fullVatNumber || args.davcnaSt, name: vies.name || '', address: vies.address || '', error: vies.errorMessage || null } : null,
-          duplicates: dupOut?.duplicates || [],
+          vies: vies ? { valid: Boolean(vies.valid), vatId: vies.fullVatNumber || davcnaSt, name: vies.name || '', address: vies.address || '', error: vies.errorMessage || null } : null,
+          duplicates: dups,
           suggestedNivo3: catOut?.result || null,
           summary:
-            (vies ? `VIES (${args.davcnaSt}): ${vies.valid ? 'VELJAVNA (' + vies.name + ')' : (vies.errorMessage || 'NEVELJAVNA')}. ` : '') +
-            `Najdenih potencialnih duplikatov (${entityType}): ${(dupOut?.duplicates || []).length}` +
+            (vies ? `VIES (${davcnaSt}): ${vies.valid ? 'VELJAVNA (' + vies.name + ')' : (vies.errorMessage || 'NEVELJAVNA')}. ` : '') +
+            (exactCount > 0 ? `100% ZAGOTOV DUPLIKAT (${entityType}): ${exactCount}. ` : '') +
+            `Skupaj najdenih potencialnih duplikatov (${entityType}): ${dups.length}` +
             (catOut?.result?.matched ? ` | AI predlog NIVO3: [${catOut.result.suggestedId}] (${Math.round(catOut.result.confidence * 100)} %).` : '.')
         };
       }

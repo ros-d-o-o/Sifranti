@@ -234,6 +234,7 @@ test('6. Nove HTTP poti in statični RosTour skript (/js/sifranti-tours.js) so r
       '/moduli/ceniki/1/kalkulacija',
       '/moduli/servis',
       '/api/vies-check?vat=SI12345678',
+      '/sifranti/gosti',
       '/sifranti/vrste-placil',
       '/sifranti/nivo4-tuji-nazivi',
       '/sifranti/poslovni-prostori'
