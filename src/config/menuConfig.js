@@ -36,6 +36,18 @@ const SIDEBAR_MENU_GROUPS = [
       { menuKey: 'mnuSplosniKonti', label: 'Kontni plan', href: '/sifranti/konti' },
       { menuKey: 'mnuSplosniPakiranje', label: 'Pakiranje', href: '/sifranti/pakiranje' },
       { menuKey: 'mnuSplosniVezneSifre', label: 'Vezne šifre', href: '/sifranti/vezne-sifre' },
+      { menuKey: 'mnuSplosniPartnerZiro', label: 'Partnerji — Žiro računi', href: '/sifranti/partner-ziro' },
+      { menuKey: 'mnuSplosniLastenZiro', label: 'Lastni žiro računi', href: '/sifranti/lasten-ziro' },
+      { menuKey: 'mnuSplosniPoslovniProstori', label: 'Poslovni prostori (FURS)', href: '/sifranti/poslovni-prostori' },
+      { menuKey: 'mnuSplosniDepartment', label: 'Department (USALI)', href: '/sifranti/department' },
+      { menuKey: 'mnuSplosniDestinacije', label: 'Destinacije', href: '/sifranti/destinacije' },
+      { menuKey: 'mnuSplosniTipPartner', label: 'Tip partnerja', href: '/sifranti/tip-partner' },
+      { menuKey: 'mnuSplosniTipAktivnosti', label: 'Tipi aktivnosti', href: '/sifranti/tip-aktivnosti' },
+      { menuKey: 'mnuSplosniOdbitniDelez', label: 'Odbitni deleži', href: '/sifranti/odbitni-delez' },
+      { menuKey: 'mnuSplosniOsebjeFunkcije', label: 'Osebje — Funkcije', href: '/sifranti/osebje-funkcije' },
+      { menuKey: 'mnuSplosniOsebjeDm', label: 'Osebje — Delovna mesta', href: '/sifranti/osebje-dm' },
+      { menuKey: 'mnuSplosniSifreUrs', label: 'Šifre URS', href: '/sifranti/sifre-urs' },
+      { menuKey: 'mnuSplosniTipDz', label: 'Tip davčnega zavezanca', href: '/sifranti/tip-dz' },
       { menuKey: 'mnuSplosniBazenKarte', label: 'Bazenske karte', href: '/moduli/bazen' }
     ]
   },
@@ -49,6 +61,9 @@ const SIDEBAR_MENU_GROUPS = [
       { menuKey: 'mnuNivo3', label: 'Nivo 3', href: '/sifranti/nivo3' },
       { menuKey: 'mnuNivo4Pregled', label: 'Nivo 4 — Pregled', href: '/sifranti/nivo4' },
       { menuKey: 'mnuNivo4Vnos', label: 'Nivo 4 — Novi vnos', href: '/moduli/nivo4/vnos' },
+      { menuKey: 'mnuNivo4Uporaba', label: 'Kje je artikel uporabljen', href: '/moduli/nivo4/uporaba' },
+      { menuKey: 'mnuNivo4Uvoz', label: 'Uvoz NIVO4 (Excel/CSV)', href: '/moduli/nivo4/uvoz' },
+      { menuKey: 'mnuNivo4TujiNazivi', label: 'Nivo 4 — Tuji nazivi', href: '/sifranti/nivo4-tuji-nazivi' },
       { menuKey: 'mnuNivo5', label: 'Nivo 5 (Črtne kode)', href: '/sifranti/nivo5' },
       { menuKey: 'mnuNivo4a', label: 'Nivo 4a', href: '/sifranti/nivo4a' }
     ]
@@ -78,6 +93,7 @@ const SIDEBAR_MENU_GROUPS = [
     items: [
       { menuKey: 'mnuCenikVnos', label: 'Vsi ceniki', href: '/moduli/ceniki', exact: true },
       { menuKey: 'mnuCenikAktivni', label: 'Aktivni ceniki', href: '/moduli/ceniki/aktivni' },
+      { menuKey: 'mnuCenikPoArtiklu', label: 'Po artiklu (NIVO4)', href: '/moduli/ceniki/po-artiklu' },
       { menuKey: 'mnuCenikNov', label: '+ Nov cenik', href: '/moduli/ceniki/nov' }
     ]
   },
@@ -91,9 +107,12 @@ const SIDEBAR_MENU_GROUPS = [
   },
   {
     menuKey: 'mnuMobile',
-    label: 'Mobile',
+    label: 'Kasa & Mobile',
     icon: '📱',
     items: [
+      { menuKey: 'mnuKasaVrstePlacil', label: 'Vrste plačil (NACPLAC)', href: '/sifranti/vrste-placil' },
+      { menuKey: 'mnuKasaNpMakro', label: 'NP Makro', href: '/sifranti/np-makro' },
+      { menuKey: 'mnuKasaPosDodatki', label: 'Dodatki za POS', href: '/sifranti/pos-dodatki' },
       { menuKey: 'mnuMobileNaprave', label: 'Naprave', href: '/sifranti/mobile-naprave' },
       { menuKey: 'mnuMobileProdajnaMesta', label: 'Prodajna mesta', href: '/moduli/mobile/prodajna-mesta' },
       { menuKey: 'mnuMobileHitreTipke', label: 'Hitre tipke', href: '/moduli/mobile/hitre-tipke' },
@@ -177,10 +196,12 @@ const SIDEBAR_MENU_GROUPS = [
   },
   {
     menuKey: 'mnuSetup',
-    label: 'SetUp / Admin',
+    label: 'Servis / Admin',
     icon: '⚙️',
     requiresAdmin: true,
     items: [
+      { menuKey: 'mnuServisCenter', label: 'Servis, Diagnostika & Prenosi', href: '/moduli/servis', requiresAdmin: true },
+      { menuKey: 'mnuKronologija', label: 'Kronologija', href: '/kronologija', requiresAdmin: true },
       { menuKey: 'mnuAdminIni', label: 'INI nastavitve', href: '/admin/ini', requiresAdmin: true },
       { menuKey: 'mnuAdminPrioritete', label: 'Prioritete', href: '/admin/prioritete', requiresAdmin: true },
       { menuKey: 'mnuAdminAiPravila', label: 'AI Pravila', href: '/admin/ai-pravila', requiresAdmin: true },

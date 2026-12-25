@@ -9,6 +9,40 @@
     copyModalOpen: false,
     copyStrmId: '<%= glava.STROSKOVNO_ID || '' %>',
     copyStrmNaziv: '<%= String(glava.STRMNAZIV || '').replace(/'/g, "\\'") %>',
+    faktorModalOpen: false,
+    quickEditMode: false,
+    quickEdits: {},
+
+    markQuickEdit(nivo4Id, field, value, origRow) {
+      const k = String(nivo4Id);
+      if (!this.quickEdits[k]) {
+        this.quickEdits[k] = {
+          nivo4Id: Number(nivo4Id),
+          cena1: origRow.c1,
+          cena2: origRow.c2,
+          plu: origRow.plu
+        };
+      }
+      this.quickEdits[k][field] = value;
+      if (window.RosDirtyGuard && typeof window.RosDirtyGuard.markDirty === 'function') {
+        window.RosDirtyGuard.markDirty('Spremembe v Quick Edit cenika');
+      }
+    },
+
+    submitQuickEdit() {
+      const updates = Object.values(this.quickEdits);
+      if (updates.length === 0) {
+        if (window.uiAlert) window.uiAlert('Niste spremenili nobene vrstice.', 'Quick Edit');
+        return;
+      }
+      if (this.$refs.quickEditJson) {
+        this.$refs.quickEditJson.value = JSON.stringify(updates);
+      }
+      if (window.RosDirtyGuard && typeof window.RosDirtyGuard.markClean === 'function') {
+        window.RosDirtyGuard.markClean();
+      }
+      if (this.$refs.quickEditForm) this.$refs.quickEditForm.submit();
+    },
 
     openLookup(type, title, target, returnRef) {
       window.rosOpenF2Lookup({
@@ -60,6 +94,23 @@
                 class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm cursor-pointer">
           📋 Kopiraj cenik
         </button>
+        <button type="button" @click="quickEditMode = !quickEditMode"
+                class="px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer"
+                :class="quickEditMode ? 'bg-amber-500 border-amber-600 text-white' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'">
+          ⚡ Quick Edit
+        </button>
+        <button type="button" x-show="quickEditMode" x-cloak @click="submitQuickEdit()"
+                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer">
+          💾 Shrani Quick Edit (<span x-text="Object.keys(quickEdits).length"></span>)
+        </button>
+        <button type="button" @click="faktorModalOpen = true"
+                class="px-3 py-1.5 rounded-lg bg-white border border-indigo-300 text-indigo-800 hover:bg-indigo-50 text-xs font-semibold cursor-pointer">
+          % Faktor cen
+        </button>
+        <a href="/moduli/ceniki/<%= glava.CENIK_ID %>/kalkulacija"
+           class="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-50 text-xs font-semibold">
+          📈 Kalkulacija &amp; Marža
+        </a>
         <a href="/moduli/ceniki/<%= glava.CENIK_ID %><%= hideZero ? '' : '?hideZero=1' %>"
            class="px-3 py-1.5 rounded-lg border text-xs font-semibold <%= hideZero ? 'bg-amber-100 border-amber-400 text-amber-900' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' %>">
           <%= hideZero ? '☑ Skrijemo cene NIČ' : '☐ Skrijemo cene NIČ' %>
@@ -241,12 +292,27 @@
                   </form>
                 </td>
                 <td class="px-2.5 py-1.5 text-right font-mono font-semibold text-slate-900"><%= v.NIVO4_ID %></td>
-                <td class="px-2.5 py-1.5 text-right font-mono text-slate-600"><%= v.PLU ?? '' %></td>
+                <td class="px-2.5 py-1.5 text-right font-mono text-slate-600">
+                  <span x-show="!quickEditMode"><%= v.PLU ?? '' %></span>
+                  <input x-show="quickEditMode" x-cloak type="text" value="<%= v.PLU ?? '' %>"
+                         @change="markQuickEdit(<%= v.NIVO4_ID %>, 'plu', $event.target.value, { c1: <%= Number(v.CENA1 || 0) %>, c2: <%= Number(v.CENA2 || 0) %>, plu: '<%= v.PLU ?? '' %>' })"
+                         class="w-16 border border-amber-400 rounded px-1.5 py-0.5 text-right font-mono text-xs bg-amber-50/60" />
+                </td>
                 <td class="px-2.5 py-1.5 font-medium text-slate-900"><%= v.NAZIV || '' %></td>
                 <td class="px-2.5 py-1.5 text-right font-mono text-slate-600"><%= v.EM_ID ?? '' %></td>
                 <td class="px-2.5 py-1.5 text-slate-700"><%= v.EM_NAZIV || '' %></td>
-                <td class="px-2.5 py-1.5 text-right font-mono font-semibold text-slate-900"><%= Number(v.CENA1 || 0).toFixed(4) %></td>
-                <td class="px-2.5 py-1.5 text-right font-mono text-slate-700"><%= Number(v.CENA2 || 0).toFixed(4) %></td>
+                <td class="px-2.5 py-1.5 text-right font-mono font-semibold text-slate-900">
+                  <span x-show="!quickEditMode"><%= Number(v.CENA1 || 0).toFixed(4) %></span>
+                  <input x-show="quickEditMode" x-cloak type="text" value="<%= Number(v.CENA1 || 0).toFixed(2) %>"
+                         @change="markQuickEdit(<%= v.NIVO4_ID %>, 'cena1', $event.target.value, { c1: <%= Number(v.CENA1 || 0) %>, c2: <%= Number(v.CENA2 || 0) %>, plu: '<%= v.PLU ?? '' %>' })"
+                         class="w-20 border border-amber-400 rounded px-1.5 py-0.5 text-right font-mono font-bold text-xs bg-amber-50/60" />
+                </td>
+                <td class="px-2.5 py-1.5 text-right font-mono text-slate-700">
+                  <span x-show="!quickEditMode"><%= Number(v.CENA2 || 0).toFixed(4) %></span>
+                  <input x-show="quickEditMode" x-cloak type="text" value="<%= Number(v.CENA2 || 0).toFixed(2) %>"
+                         @change="markQuickEdit(<%= v.NIVO4_ID %>, 'cena2', $event.target.value, { c1: <%= Number(v.CENA1 || 0) %>, c2: <%= Number(v.CENA2 || 0) %>, plu: '<%= v.PLU ?? '' %>' })"
+                         class="w-20 border border-amber-400 rounded px-1.5 py-0.5 text-right font-mono text-xs bg-amber-50/60" />
+                </td>
                 <td class="px-2.5 py-1.5 text-right font-mono text-slate-700"><%= v.IZVOR_STRM_ID ?? '' %></td>
                 <td class="px-2.5 py-1.5 text-right font-mono text-slate-700"><%= v.IZVOR_PRIHODEK_ID ?? '' %></td>
                 <td class="px-2.5 py-1.5">
@@ -318,5 +384,75 @@
         </form>
       </div>
     </div>
+
+    <!-- Skriti form za Quick Edit -->
+    <form x-ref="quickEditForm" method="POST" action="/moduli/ceniki/<%= glava.CENIK_ID %>/quick-edit" class="hidden">
+      <input type="hidden" name="updatesJson" x-ref="quickEditJson" value="[]" />
+    </form>
+
+    <!-- Modal: Masovni % Faktor cen (DialogCenikFaktor) -->
+    <div x-show="faktorModalOpen" x-cloak class="fixed inset-0 z-40 bg-slate-900/50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden" @click.away="faktorModalOpen = false">
+        <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
+          <h3 class="text-sm font-bold">% Faktor spremembe cen — Cenik [<%= glava.CENIK_ID %>]</h3>
+          <button type="button" @click="faktorModalOpen = false" class="text-slate-300 hover:text-white text-lg leading-none cursor-pointer">&times;</button>
+        </div>
+        <form method="POST" action="/moduli/ceniki/<%= glava.CENIK_ID %>/faktor"
+              data-confirm="Ali res želite preračunati cene v ceniku [<%= glava.CENIK_ID %>] z izbranim faktorjem?"
+              data-confirm-title="Masovna sprememba cen s faktorjem"
+              data-confirm-ok="Uporabi faktor"
+              class="p-4 space-y-3 text-xs">
+          <p class="text-slate-600">Pomnoži cene vrstic v tem ceniku (npr. <code>1.05</code> za +5 %, <code>0.95</code> za −5 %). Opcijsko omejite na NIVO1, NIVO2 ali del naziva.</p>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Faktor Cena 1 *</label>
+              <input type="text" name="faktor1" value="1.05" required class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Faktor Cena 2 (1 = brez sprem.)</label>
+              <input type="text" name="faktor2" value="1" required class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono" />
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Filter NIVO1 ID</label>
+              <input type="number" name="nivo1Id" placeholder="vsi" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 font-mono" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Filter NIVO2 ID</label>
+              <input type="number" name="nivo2Id" placeholder="vsi" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 font-mono" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Decimalke</label>
+              <select name="roundDecimals" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+                <option value="2" selected>2 (0,01 EUR)</option>
+                <option value="1">1 (0,10 EUR)</option>
+                <option value="0">0 (1 EUR)</option>
+                <option value="4">4 (0,0001)</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Opcijski filter po nazivu (npr. "kava")</label>
+            <input type="text" name="q" placeholder="vse vrstice..." class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5" />
+          </div>
+          <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" @click="faktorModalOpen = false" class="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold text-slate-700 cursor-pointer">Prekliči</button>
+            <button type="submit" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer">Uporabi faktor</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script>
+      window.getRosAiScreenContext = function () {
+        return {
+          cenikId: <%= Number(glava.CENIK_ID || 0) %>,
+          cenikNaziv: <%- JSON.stringify(glava.NAZIV || '') %>,
+          strmId: <%= Number(glava.STROSKOVNO_ID || 0) %>,
+          vrsticeCount: <%= vrstice.length %>
+        };
+      };
+    </script>
   <% } %>
 </div>

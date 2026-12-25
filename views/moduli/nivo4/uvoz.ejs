@@ -1,0 +1,152 @@
+<div class="max-w-7xl mx-auto px-4 py-4 space-y-4">
+  <div class="flex flex-wrap items-center justify-start gap-2 pb-3 border-b border-slate-200">
+    <a href="/sifranti/nivo4" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">
+      ← Nazaj na NIVO4
+    </a>
+    <a href="/moduli/nivo4/uvoz/predloga.xlsx" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm">
+      📥 Prenesi Excel predlogo (.xlsx)
+    </a>
+    <a href="/moduli/nivo4/vnos" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">
+      + Ročni vnos NIVO4
+    </a>
+  </div>
+
+  <div>
+    <h1 class="text-xl font-bold text-slate-800">📊 Uvoz artiklov NIVO4 iz Excela / CSV</h1>
+    <p class="text-xs text-slate-500">
+      Varno dvostopenjsko nalaganje artiklov (<code>.xlsx</code> ali <code>.csv</code> v <code>CP1250</code>/<code>UTF-8</code>): najprej predogled in kontrola poslovnih pravil <code>NIVO4</code>, šele nato potrjen zapis v bazo (po vzoru <code>FormUvozExcel</code>).
+    </p>
+  </div>
+
+  <% if (msg) { %>
+    <div class="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">✅ <%= msg %></div>
+  <% } %>
+  <% if (err) { %>
+    <div class="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">⚠️ <%= err %></div>
+  <% } %>
+
+  <form
+    method="POST"
+    action="/moduli/nivo4/uvoz/predogled"
+    data-dirty-guard="true"
+    class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3 text-xs"
+    x-data="{
+      fileName: '',
+      fileBase64: '',
+      onFile(ev) {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) { this.fileName = ''; this.fileBase64 = ''; return; }
+        this.fileName = f.name;
+        const r = new FileReader();
+        r.onload = () => {
+          const raw = String(r.result || '');
+          const idx = raw.indexOf(',');
+          this.fileBase64 = idx >= 0 ? raw.slice(idx + 1) : raw;
+        };
+        r.readAsDataURL(f);
+      }
+    }"
+  >
+    <input type="hidden" name="fileName" :value="fileName" />
+    <input type="hidden" name="fileBase64" :value="fileBase64" />
+
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+      <div class="md:col-span-5">
+        <label class="block font-semibold text-slate-700 mb-1">Datoteka Excel (.xlsx) ali CSV (.csv)</label>
+        <input type="file" accept=".xlsx,.csv,.txt" @change="onFile($event)"
+               class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
+      </div>
+      <div class="md:col-span-3">
+        <label class="block font-semibold text-slate-700 mb-1">Privzeti NIVO3_ID (če v datoteki manjka)</label>
+        <input type="number" name="defaultNivo3Id" value="<%= defaultNivo3Id || '' %>" placeholder="npr. 10"
+               class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono bg-white" />
+      </div>
+      <div class="md:col-span-4 flex items-center gap-3 pb-1">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 font-medium">
+          <input type="checkbox" name="allowUpdateExisting" value="1" <%= allowUpdateExisting ? 'checked' : '' %> class="rounded border-slate-300 text-blue-600" />
+          <span>Dovoli posodobitev obstoječih NIVO4_ID</span>
+        </label>
+      </div>
+    </div>
+
+    <div>
+      <label class="block font-semibold text-slate-700 mb-1">Ali prilepite CSV vsebino neposredno (stolpci: <code>NIVO4_ID;NIVO3_ID;NAZIV;NAZIV_ZA_RAC;ENOTA_MERE_ID;TARIFA_ID;BAR_CODE;PLU_CODE;CENA</code>)</label>
+      <textarea name="csvText" rows="4" placeholder="NIVO3_ID;NAZIV;ENOTA_MERE_ID;TARIFA_ID;BAR_CODE&#10;10;Kava espresso 1kg;3;2;3830001112223"
+                class="w-full border border-slate-300 rounded-lg p-2.5 text-xs font-mono bg-white"><%= csvText || '' %></textarea>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button type="submit" class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+        🔎 Pripravi predogled in validacijo
+      </button>
+    </div>
+  </form>
+
+  <% if (preview && Array.isArray(preview.rows)) { %>
+    <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden space-y-3">
+      <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-bold text-slate-800">Predogled uvoza:</span>
+          <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-mono">Skupaj: <%= preview.summary.total %></span>
+          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold">Veljavnih: <%= preview.summary.validCount %> (novih: <%= preview.summary.insertCount %>, posodobitev: <%= preview.summary.updateCount %>)</span>
+          <% if (preview.summary.errorCount > 0) { %>
+            <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-mono font-bold">Napak: <%= preview.summary.errorCount %></span>
+          <% } %>
+        </div>
+
+        <% if (preview.summary.validCount > 0) { %>
+          <form method="POST" action="/moduli/nivo4/uvoz/izvedi"
+                data-confirm="Ali res želite uvoziti <%= preview.summary.validCount %> veljavnih artiklov v tabelo NIVO4?"
+                data-confirm-title="Potrditev uvoza NIVO4"
+                data-confirm-ok="Uvozi v bazo">
+            <input type="hidden" name="previewToken" value="<%= previewToken || '' %>" />
+            <button type="submit" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shadow-sm">
+              ✓ Potrdi in uvozi <%= preview.summary.validCount %> artiklov
+            </button>
+          </form>
+        <% } %>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="nivo4-import-preview">
+          <thead class="bg-slate-800 text-white">
+            <tr>
+              <th class="px-2.5 py-2 text-right">Vrstica</th>
+              <th class="px-2.5 py-2 text-left">Akcija</th>
+              <th class="px-2.5 py-2 text-right">NIVO4_ID</th>
+              <th class="px-2.5 py-2 text-right">NIVO3_ID</th>
+              <th class="px-2.5 py-2 text-left">Naziv</th>
+              <th class="px-2.5 py-2 text-right">EM</th>
+              <th class="px-2.5 py-2 text-right">Tarifa</th>
+              <th class="px-2.5 py-2 text-left">EAN / PLU</th>
+              <th class="px-2.5 py-2 text-left">Status / Napake</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <% preview.rows.forEach(function(r) { %>
+              <tr class="<%= r.ok ? 'hover:bg-emerald-50/40' : 'bg-rose-50/60' %>">
+                <td class="px-2.5 py-1.5 text-right font-mono"><%= r.rowNum %></td>
+                <td class="px-2.5 py-1.5">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold <%= r.action === 'UPDATE' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800' %>"><%= r.action %></span>
+                </td>
+                <td class="px-2.5 py-1.5 text-right font-mono font-semibold"><%= r.payload.NIVO4_ID %></td>
+                <td class="px-2.5 py-1.5 text-right font-mono"><%= r.payload.NIVO3_ID %></td>
+                <td class="px-2.5 py-1.5 font-medium text-slate-900"><%= r.payload.NAZIV %></td>
+                <td class="px-2.5 py-1.5 text-right font-mono"><%= r.payload.ENOTA_MERE_ID %></td>
+                <td class="px-2.5 py-1.5 text-right font-mono"><%= r.payload.TARIFA_ID %></td>
+                <td class="px-2.5 py-1.5 font-mono text-slate-600"><%= [r.payload.BAR_CODE, r.payload.PLU_CODE ? 'PLU:' + r.payload.PLU_CODE : ''].filter(Boolean).join(' ') %></td>
+                <td class="px-2.5 py-1.5">
+                  <% if (r.ok) { %>
+                    <span class="text-emerald-700 font-semibold">✅ Pripravljeno</span>
+                  <% } else { %>
+                    <span class="text-rose-700 font-semibold">⚠️ <%= r.errors.join(' ') %></span>
+                  <% } %>
+                </td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  <% } %>
+</div>

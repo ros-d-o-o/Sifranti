@@ -1311,10 +1311,367 @@ async function applyVrVrSumToCenikVr(cenikId, cenikVrNivo4Id, user = null) {
   return { ok: true, cena1: totals.sCena1, cena2: totals.sCena2 };
 }
 
+// ---------------------------------------------------------------------------
+// Napredna orodja za cenike (FormCenikPoNivo4, FormCenikEdit, FormKalkulacije)
+// ---------------------------------------------------------------------------
+
+function roundTo(val, decimals = 2) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 0;
+  const f = Math.pow(10, Math.max(0, Math.min(4, Number(decimals) || 0)));
+  return Math.round((n + Number.EPSILON) * f) / f;
+}
+
+/**
+ * Čist izračun marže, pribitka, faktorja in Food Cost % za kalkulacijo cenika (enotsko testirljiv).
+ */
+function calcMarginRow({ cena1 = 0, davekProc = 0, nabavnaCena = 0 } = {}) {
+  const c1 = toNum(cena1, 0);
+  const ddv = Math.max(0, toNum(davekProc, 0));
+  const nab = Math.max(0, toNum(nabavnaCena, 0));
+  const prodNeto = ddv > 0 ? round4(c1 / (1 + ddv / 100)) : round4(c1);
+  const marzaEur = round4(prodNeto - nab);
+  const foodCostPct = prodNeto > 0 ? roundTo((nab / prodNeto) * 100, 2) : 0;
+  const marzaPct = prodNeto > 0 ? roundTo((marzaEur / prodNeto) * 100, 2) : 0;
+  const pribitekPct = nab > 0 ? roundTo(((prodNeto - nab) / nab) * 100, 2) : 0;
+  const faktor = nab > 0 ? roundTo(prodNeto / nab, 3) : 0;
+  return {
+    cena1: c1,
+    davekProc: ddv,
+    nabavnaCena: round4(nab),
+    prodNeto,
+    marzaEur,
+    foodCostPct,
+    marzaPct,
+    pribitekPct,
+    faktor,
+    status: nab <= 0 ? 'NO_COST' : (marzaEur < 0 ? 'NEGATIVE' : (foodCostPct > 40 ? 'HIGH_FC' : 'OK'))
+  };
+}
+
+/**
+ * Pregled cen enega artikla NIVO4 čez vse cenike / stroškovna mesta (FormCenikPoNivo4).
+ */
+async function listCenikiByNivo4(nivo4Id, { onlyActive = true, datumOd = null } = {}) {
+  const id = toInt(nivo4Id, 0);
+  if (id <= 0) return { ok: false, error: 'Vnesite veljavno šifro artikla (NIVO4_ID).' };
+
+  const article = await queryRunner
+    .queryOne(
+      `SELECT N.NIVO4_ID, N.NAZIV, N.TARIFA_ID, COALESCE(T.DAVEK_PROC, 0) AS DAVEK_PROC,
+              COALESCE(EM.NAZIV, EM.ENOTA_NAZIV, '') AS EM_NAZIV
+       FROM NIVO4 N
+       LEFT JOIN TARIFA T ON T.TARIFA_ID = N.TARIFA_ID
+       LEFT JOIN EMEREDAT EM ON EM.EMERE_ID = N.ENOTA_MERE_ID
+       WHERE N.NIVO4_ID = :id`,
+      { id },
+      { db: 'GASTRO' }
+    )
+    .catch(() => null);
+  if (!article) return { ok: false, error: `Artikel NIVO4 [${id}] ne obstaja.` };
+
+  const dtOd = toDateOnly(datumOd);
+  const params = { id };
+  let whereExtra = '';
+  if (onlyActive) {
+    params.today = toDateOnly(new Date());
+    whereExtra = ` AND (
+      G.DATUM >= :today
+      OR G.CENIK_ID = (
+        SELECT MAX(C.CENIK_ID) FROM CENIKGL C
+        WHERE C.DATUM <= :today AND C.STROSKOVNO_ID = G.STROSKOVNO_ID
+      )
+    ) AND COALESCE(S.V_UPORABI, 1) = 1`;
+  } else if (dtOd) {
+    params.dtOd = dtOd;
+    whereExtra = ' AND G.DATUM >= :dtOd';
+  }
+
+  const rows = await queryRunner.query(
+    `SELECT V.CENIK_ID, G.DATUM, G.NAZIV AS CENIK_NAZIV, G.STROSKOVNO_ID,
+            COALESCE(S.NAZIV, '') AS STRM_NAZIV,
+            V.NIVO4_ID, V.NAZIV, V.PLU, V.CENA1, V.CENA2, V.PAKET
+     FROM CENIKVR V
+     JOIN CENIKGL G ON G.CENIK_ID = V.CENIK_ID
+     LEFT JOIN STR_MESTO S ON S.STR_MESTO_ID = G.STROSKOVNO_ID
+     WHERE V.NIVO4_ID = :id${whereExtra}
+     ORDER BY G.STROSKOVNO_ID ASC, G.DATUM DESC, V.CENIK_ID DESC`,
+    params,
+    { db: 'GASTRO' }
+  );
+
+  return {
+    ok: true,
+    article,
+    rows: (rows || []).map((r) => ({
+      ...r,
+      DATUM_SLO: formatSloDate(r.DATUM)
+    }))
+  };
+}
+
+/**
+ * Paketna posodobitev cene izbranega artikla NIVO4 v več cenikih hkrati (FormCenikPoNivo4.btnUpdateClick).
+ */
+async function bulkUpdatePriceAcrossCeniki({ nivo4Id, cenikIds = [], cena1 = null, cena2 = null } = {}, user = null) {
+  const nId = toInt(nivo4Id, 0);
+  const ids = (Array.isArray(cenikIds) ? cenikIds : [cenikIds])
+    .map((x) => toInt(x, 0))
+    .filter((x) => x > 0);
+  if (nId <= 0) return { ok: false, errors: ['Manjka šifra artikla NIVO4_ID.'] };
+  if (ids.length === 0) return { ok: false, errors: ['Označite vsaj en cenik za posodobitev.'] };
+
+  const hasC1 = cena1 !== null && cena1 !== undefined && String(cena1).trim() !== '';
+  const hasC2 = cena2 !== null && cena2 !== undefined && String(cena2).trim() !== '';
+  if (!hasC1 && !hasC2) return { ok: false, errors: ['Vnesite novo vrednost za Cena 1 ali Cena 2.'] };
+
+  const c1Val = hasC1 ? round4(toNum(cena1, -1)) : null;
+  const c2Val = hasC2 ? round4(toNum(cena2, -1)) : null;
+  if (hasC1 && c1Val < 0) return { ok: false, errors: ['Cena 1 ne sme biti negativna.'] };
+  if (hasC2 && c2Val < 0) return { ok: false, errors: ['Cena 2 ne sme biti negativna.'] };
+
+  let updated = 0;
+  for (const cId of ids) {
+    const sets = [];
+    const binds = { cId, nId };
+    if (hasC1) { sets.push('CENA1 = :c1'); binds.c1 = c1Val; }
+    if (hasC2) { sets.push('CENA2 = :c2'); binds.c2 = c2Val; }
+    const res = await queryRunner.execute(
+      `UPDATE CENIKVR SET ${sets.join(', ')} WHERE CENIK_ID = :cId AND NIVO4_ID = :nId`,
+      binds,
+      { db: 'GASTRO' }
+    );
+    if ((res?.rowsAffected ?? 1) > 0) {
+      updated++;
+      await touchCenikGlUpdate(cId, user);
+    }
+  }
+
+  await logCenikKronologija(
+    `PO_ARTIKLU NIVO4=${nId} posodobljenih cenikov=${updated} (${hasC1 ? 'C1=' + c1Val : ''} ${hasC2 ? 'C2=' + c2Val : ''})`.trim(),
+    user,
+    'CENIKVR'
+  );
+  return { ok: true, updated };
+}
+
+/**
+ * Hitri tabelarični Quick Edit (FormCenikEdit): shrani več spremenjenih vrstic (CENA1, CENA2, PLU) naenkrat.
+ */
+async function applyQuickEditCenik(cenikId, updates = [], user = null) {
+  const cId = toInt(cenikId, 0);
+  if (cId <= 0) return { ok: false, errors: ['Neveljaven CENIK_ID.'] };
+  const list = Array.isArray(updates) ? updates : [];
+  if (list.length === 0) return { ok: true, updated: 0 };
+
+  let updated = 0;
+  for (const row of list) {
+    const nId = toInt(row.nivo4Id ?? row.NIVO4_ID, 0);
+    if (nId <= 0) continue;
+    const c1 = round4(toNum(row.cena1 ?? row.CENA1, 0));
+    const c2 = round4(toNum(row.cena2 ?? row.CENA2, 0));
+    const plu = toNullableInt(row.plu ?? row.PLU);
+    if (c1 < 0 || c2 < 0) continue;
+    await queryRunner.execute(
+      'UPDATE CENIKVR SET CENA1 = :c1, CENA2 = :c2, PLU = :plu WHERE CENIK_ID = :cId AND NIVO4_ID = :nId',
+      { c1, c2, plu, cId, nId },
+      { db: 'GASTRO' }
+    );
+    updated++;
+  }
+
+  if (updated > 0) {
+    await touchCenikGlUpdate(cId, user);
+    await logCenikKronologija(`QUICK_EDIT cenik=${cId}, posodobljenih vrstic=${updated}`, user, 'CENIKVR');
+  }
+  return { ok: true, updated };
+}
+
+/**
+ * Predogled in izvedba masovne spremembe cen v ceniku za % faktor (DialogCenikFaktor).
+ */
+async function previewBulkFactorCenik(cenikId, { nivo1Id = 0, nivo2Id = 0, q = '', faktor1 = 1, faktor2 = 1, roundDecimals = 2 } = {}) {
+  const detail = await loadCenikDetail(cenikId, { hideZero: false });
+  if (!detail) return { ok: false, error: `Cenik [${cenikId}] ne obstaja.` };
+
+  const f1 = toNum(faktor1, 1);
+  const f2 = toNum(faktor2, 1);
+  if (!Number.isFinite(f1) || f1 <= 0 || !Number.isFinite(f2) || f2 <= 0) {
+    return { ok: false, error: 'Faktorja za ceno morata biti pozitivni števili (npr. 1.05 za +5 %).' };
+  }
+
+  const n1 = toInt(nivo1Id, 0);
+  const n2 = toInt(nivo2Id, 0);
+  const needle = String(q || '').trim().toLowerCase();
+
+  const vrWithGroups = await queryRunner
+    .query(
+      `SELECT V.NIVO4_ID, V.NAZIV, V.CENA1, V.CENA2,
+              COALESCE(V.NIVO1_ID, N.NIVO1_ID) AS NIVO1_ID,
+              COALESCE(V.NIVO2_ID, N.NIVO2_ID) AS NIVO2_ID
+       FROM CENIKVR V
+       LEFT JOIN NIVO4 N ON N.NIVO4_ID = V.NIVO4_ID
+       WHERE V.CENIK_ID = :cId
+       ORDER BY V.NIVO4_ID ASC`,
+      { cId: toInt(cenikId, 0) },
+      { db: 'GASTRO' }
+    )
+    .catch(() => detail.vrstice || []);
+
+  const matched = (vrWithGroups || []).filter((v) => {
+    if (n1 > 0 && toInt(v.NIVO1_ID, 0) !== n1) return false;
+    if (n2 > 0 && toInt(v.NIVO2_ID, 0) !== n2) return false;
+    if (needle) {
+      const hay = `${v.NIVO4_ID} ${v.NAZIV || ''}`.toLowerCase();
+      if (!hay.includes(needle)) return false;
+    }
+    return true;
+  });
+
+  const dec = Math.max(0, Math.min(4, toInt(roundDecimals, 2)));
+  const changes = matched.map((v) => {
+    const oldC1 = toNum(v.CENA1, 0);
+    const oldC2 = toNum(v.CENA2, 0);
+    const newC1 = f1 !== 1 ? roundTo(oldC1 * f1, dec) : oldC1;
+    const newC2 = f2 !== 1 ? roundTo(oldC2 * f2, dec) : oldC2;
+    return {
+      nivo4Id: toInt(v.NIVO4_ID, 0),
+      naziv: v.NAZIV || '',
+      oldC1,
+      newC1,
+      oldC2,
+      newC2,
+      changed: oldC1 !== newC1 || oldC2 !== newC2
+    };
+  }).filter((c) => c.changed);
+
+  return {
+    ok: true,
+    glava: detail.glava,
+    faktor1: f1,
+    faktor2: f2,
+    roundDecimals: dec,
+    matchedCount: matched.length,
+    changedCount: changes.length,
+    changes
+  };
+}
+
+async function applyBulkFactorCenik(cenikId, opts = {}, user = null) {
+  const prev = await previewBulkFactorCenik(cenikId, opts);
+  if (!prev.ok) return { ok: false, errors: [prev.error] };
+  const cId = toInt(cenikId, 0);
+  let updated = 0;
+  for (const ch of prev.changes) {
+    await queryRunner.execute(
+      'UPDATE CENIKVR SET CENA1 = :c1, CENA2 = :c2 WHERE CENIK_ID = :cId AND NIVO4_ID = :nId',
+      { c1: ch.newC1, c2: ch.newC2, cId, nId: ch.nivo4Id },
+      { db: 'GASTRO' }
+    );
+    updated++;
+  }
+  if (updated > 0) {
+    await touchCenikGlUpdate(cId, user);
+    await logCenikKronologija(
+      `FAKTOR cenik=${cId} (F1=${prev.faktor1}, F2=${prev.faktor2}, zaokr=${prev.roundDecimals}): spremenjenih vrstic=${updated}`,
+      user,
+      'CENIKVR'
+    );
+  }
+  return { ok: true, updated, glava: prev.glava };
+}
+
+/**
+ * Kalkulacija marže in Food Cost % za cenik (FormKalkulacije.pas):
+ * primerja prodajno ceno brez DDV z nabavno ceno artikla (MATE_NCENE_GL) ali recepture (ARECEPT).
+ */
+async function loadCenikKalkulacija(cenikId, { skladStrmId = 0, samoZRecepturo = false } = {}) {
+  const detail = await loadCenikDetail(cenikId, { hideZero: false });
+  if (!detail) return null;
+
+  const strm = toInt(skladStrmId, 0) || toInt(iniService.getIni('PARAMETRI', 'SKLADSTRM', 0), 0) || toInt(detail.glava.STROSKOVNO_ID, 0);
+  const [strmList, rawRows] = await Promise.all([
+    queryRunner
+      .query('SELECT STR_MESTO_ID, NAZIV FROM STR_MESTO WHERE COALESCE(V_UPORABI,1) = 1 ORDER BY STR_MESTO_ID', {}, { db: 'GASTRO' })
+      .catch(() => []),
+    queryRunner
+      .query(
+        `SELECT V.NIVO4_ID, V.NAZIV, V.CENA1, V.CENA2, V.TARIFA_ID,
+                COALESCE(T.DAVEK_PROC, 0) AS DAVEK_PROC,
+                N.SIFRA_RECEPTURE,
+                COALESCE(EM.NAZIV, EM.ENOTA_NAZIV, '') AS EM_NAZIV,
+                COALESCE(M.NABAVNA_CENA, N.CENA, 0) AS DIR_NABAVNA_CENA,
+                (
+                  SELECT SUM(ABS(COALESCE(A.KOLICINA, 0)) * COALESCE(M2.NABAVNA_CENA, A.CENA, 0))
+                  FROM ARECEPT A
+                  LEFT JOIN MATE_NCENE_GL M2 ON M2.NIVO4_ID = A.NIVO4_ID AND M2.STR_MESTO_ID = :strm
+                  WHERE A.RECEPTURA_ID = N.SIFRA_RECEPTURE
+                    AND A.VELJA_DO IS NULL
+                ) AS REC_NABAVNA_CENA
+         FROM CENIKVR V
+         LEFT JOIN NIVO4 N ON N.NIVO4_ID = V.NIVO4_ID
+         LEFT JOIN TARIFA T ON T.TARIFA_ID = COALESCE(V.TARIFA_ID, N.TARIFA_ID)
+         LEFT JOIN EMEREDAT EM ON EM.EMERE_ID = N.ENOTA_MERE_ID
+         LEFT JOIN MATE_NCENE_GL M ON M.NIVO4_ID = V.NIVO4_ID AND M.STR_MESTO_ID = :strm
+         WHERE V.CENIK_ID = :cId
+         ORDER BY V.NIVO4_ID ASC`,
+        { cId: toInt(cenikId, 0), strm },
+        { db: 'GASTRO' }
+      )
+      .catch(() => [])
+  ]);
+
+  let rows = (rawRows || []).map((r) => {
+    const hasRec = toInt(r.SIFRA_RECEPTURE, 0) > 0;
+    const recCost = toNum(r.REC_NABAVNA_CENA, 0);
+    const dirCost = toNum(r.DIR_NABAVNA_CENA, 0);
+    const nabavnaCena = hasRec && recCost > 0 ? recCost : dirCost;
+    const calc = calcMarginRow({
+      cena1: r.CENA1,
+      davekProc: r.DAVEK_PROC,
+      nabavnaCena
+    });
+    return {
+      NIVO4_ID: toInt(r.NIVO4_ID, 0),
+      NAZIV: r.NAZIV || '',
+      EM_NAZIV: r.EM_NAZIV || '',
+      HAS_RECEPTURA: hasRec,
+      SIFRA_RECEPTURE: toInt(r.SIFRA_RECEPTURE, 0),
+      COST_SOURCE: hasRec && recCost > 0 ? 'Receptura' : (dirCost > 0 ? 'Skladišče/N4' : 'Manjka'),
+      ...calc
+    };
+  });
+
+  if (samoZRecepturo) {
+    rows = rows.filter((r) => r.HAS_RECEPTURA);
+  }
+
+  const withCost = rows.filter((r) => r.nabavnaCena > 0 && r.prodNeto > 0);
+  const avgFoodCostPct = withCost.length > 0
+    ? roundTo(withCost.reduce((s, x) => s + x.foodCostPct, 0) / withCost.length, 2)
+    : 0;
+
+  return {
+    glava: detail.glava,
+    skladStrmId: strm,
+    strmList,
+    samoZRecepturo: Boolean(samoZRecepturo),
+    rows,
+    summary: {
+      total: rows.length,
+      negativeCount: rows.filter((r) => r.status === 'NEGATIVE').length,
+      highFoodCostCount: rows.filter((r) => r.status === 'HIGH_FC').length,
+      noCostCount: rows.filter((r) => r.status === 'NO_COST').length,
+      avgFoodCostPct
+    }
+  };
+}
+
 module.exports = {
   getCenikiOptions,
   getCenikiIniRules,
   calcVrVrTotals,
+  calcMarginRow,
   validateCenikGl,
   validateCenikVr,
   validateCenikVrVr,
@@ -1331,6 +1688,12 @@ module.exports = {
   saveCenikVrVr,
   deleteCenikVrVr,
   applyVrVrSumToCenikVr,
+  listCenikiByNivo4,
+  bulkUpdatePriceAcrossCeniki,
+  applyQuickEditCenik,
+  previewBulkFactorCenik,
+  applyBulkFactorCenik,
+  loadCenikKalkulacija,
   formatIsoDate,
   formatSloDate
 };

@@ -11,6 +11,21 @@ const sifrantiWizardConfig = {
   appName: 'ROS Web Šifranti',
   screens: [
     {
+      id: 'cenik_kalkulacija',
+      match: /^\/moduli\/ceniki\/(\d+)\/kalkulacija/i,
+      entityGroup: 1,
+      title: (m) => `Kalkulacija marže in Food Cost — Cenik #${m[1]}`,
+      hint: (m) => `Uporabnik pregleduje kalkulacijo marže cenika #${m[1]}. Za filtriranje tabele uporabi \`filtriraj_trenutno_tabelo\`, za analizo negativnih marž ali visokega Food Costa pa \`analiza_marze_in_kontrola_receptur\` s cenikId=${m[1]}.`,
+      defaultFilterColumn: 'Naziv artikla'
+    },
+    {
+      id: 'cenik_po_artiklu',
+      match: /^\/moduli\/ceniki\/po-artiklu/i,
+      title: 'Ceniki po artiklu (NIVO4 čez vsa STRM)',
+      hint: 'Uporabnik pregleduje ali masovno posodablja ceno enega artikla čez vsa prodajna mesta. Za primerjavo cen artikla uporabi `primerjaj_cene_artikla_med_ceniki`.',
+      defaultFilterColumn: 'Naziv STRM'
+    },
+    {
       id: 'cenik_vr_edit',
       match: /^\/moduli\/ceniki\/(\d+)\/vrstica\/(\d+|nova)$/i,
       entityGroup: 1,
@@ -63,6 +78,27 @@ const sifrantiWizardConfig = {
       title: 'Seznam receptur (GLRECEPT)',
       hint: 'Uporabnik gleda seznam receptur. Za filtriranje uporabi `filtriraj_trenutno_tabelo`.',
       defaultFilterColumn: 'NAZIV'
+    },
+    {
+      id: 'nivo4_uporaba',
+      match: /^\/moduli\/nivo4\/uporaba/i,
+      title: 'NIVO4 — Kje je artikel uporabljen (Where-Used)',
+      hint: 'Uporabnik preverja, v katerih recepturah, cenikih, paketih in jedilnih listih nastopa izbran artikel NIVO4. Za novo poizvedbo uporabi `kje_je_artikel_uporabljen`.',
+      defaultFilterColumn: 'Naziv'
+    },
+    {
+      id: 'nivo4_uvoz',
+      match: /^\/moduli\/nivo4\/uvoz/i,
+      title: 'NIVO4 — Uvoz artiklov iz Excela / CSV',
+      hint: 'Uporabnik uvaža artikle NIVO4 iz Excela (.xlsx) ali CSV z vmesnim predogledom in validacijo.',
+      defaultFilterColumn: 'Naziv'
+    },
+    {
+      id: 'servis_center',
+      match: /^\/moduli\/servis/i,
+      title: 'Servis, Diagnostika in Prenosi (GIS-HIS / Storitve)',
+      hint: 'Uporabnik izvaja diagnostiko receptur, cenikov, tarif NIVO4 ali prenose v Storitve recepcije / HIS.',
+      defaultFilterColumn: 'Naziv'
     },
     {
       id: 'nivo4_vnos',
@@ -207,7 +243,12 @@ const sifrantiWizardConfig = {
     {
       name: 'Čarovnik za spremembo cene vrstice',
       screens: ['cenik_detail', 'cenik_vr_edit'],
-      instruction: 'Če uporabnik želi spremeniti Ceno 1 artikla v odprtem ceniku, uporabi `posodobi_ceno_v_ceniku` (s potrditveno kartico).'
+      instruction: 'Če uporabnik želi spremeniti Ceno 1 artikla v odprtem ceniku, uporabi `posodobi_ceno_v_ceniku` (s potrditveno kartico). Za masovno spremembo cen skupine artiklov za % faktor uporabi `masovna_sprememba_cen_v_ceniku`.'
+    },
+    {
+      name: 'Analiza uporabe artikla (Where-Used) in nov artikel',
+      screens: ['nivo4_vnos', 'nivo4_uporaba', 'sifrant_grid'],
+      instruction: 'Za vprašanja "kje se uporablja artikel X" uporabi `kje_je_artikel_uporabljen`. Za vnos novega artikla z AI preverjanjem duplikatov in predlogom NIVO3 uporabi `preveri_partnerja_vies_in_duplikate` ali `ustvari_artikel_nivo4_carovnik`.'
     }
   ]
 };

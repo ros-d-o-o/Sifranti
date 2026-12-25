@@ -54,6 +54,7 @@ const { createLojalnostRoutes } = require('./modules/lojalnost/lojalnostRoutes')
 const { createLikvidacijaRoutes } = require('./modules/likvidacija/likvidacijaRoutes');
 const { createDelovniNalogiRoutes } = require('./modules/delovni-nalogi/delovniNalogiRoutes');
 const { createJedilniListiRoutes } = require('./modules/jedilni-listi/jedilniListiRoutes');
+const { createServisRoutes } = require('./modules/servis/servisRoutes');
 
 function createApp(options = {}) {
   if (!options.skipConfigInit) {
@@ -130,8 +131,30 @@ function createApp(options = {}) {
     next();
   });
 
+  // Predpomnilnik seznama podjetij (FIRME) za glavo aplikacije (MainSifranti.edFirma)
+  let _firmeCache = { loadedAt: 0, items: [] };
+  async function loadAvailableFirme() {
+    const now = Date.now();
+    if (now - _firmeCache.loadedAt < 60_000 && _firmeCache.items.length > 0) {
+      return _firmeCache.items;
+    }
+    if (!dbManager.isDbReady()) return _firmeCache.items;
+    try {
+      const rows = await queryRunner.query(
+        'SELECT FIRMA, NAZIV FROM FIRME ORDER BY FIRMA ASC',
+        {},
+        { db: 'GASTRO', skipAudit: true }
+      );
+      _firmeCache = {
+        loadedAt: now,
+        items: (rows || []).map((r) => ({ id: String(r.FIRMA || '').trim(), naziv: String(r.NAZIV || '').trim() })).filter((f) => f.id)
+      };
+    } catch (_) {}
+    return _firmeCache.items;
+  }
+
   // Globalne spremenljivke za EJS
-  app.use((req, res, next) => {
+  app.use(async (req, res, next) => {
     res.locals.user = req.session?.user || null;
     res.locals.currentUser = req.session?.user || null;
     res.locals.currentPath = req.path;
@@ -143,6 +166,20 @@ function createApp(options = {}) {
     res.locals.dbStatuses = dbManager.getPoolStatus();
     const iniParams = iniService.getParams() || {};
     res.locals.iniParams = iniParams;
+    const firme = req.session?.user ? await loadAvailableFirme() : [];
+    res.locals.availableFirme = firme;
+    let activeFirma = req.session?.activeFirma || null;
+    if (!activeFirma && req.session?.user) {
+      const iniFirma = String(iniService.getIni ? iniService.getIni('PARAMETRI', 'firma', '') : '' || '').trim();
+      const userFirma = String(req.session.user.firma || '').trim();
+      const targetId = userFirma || iniFirma;
+      const found = targetId ? firme.find((f) => String(f.id) === targetId) : null;
+      activeFirma = found || { id: '0', naziv: 'Vse firme' };
+    }
+    res.locals.activeFirma = activeFirma || { id: '0', naziv: 'Vse firme' };
+    if (req.session?.user) {
+      req.session.user.activeFirma = res.locals.activeFirma;
+    }
     res.locals.aiAssistantEnabled = rosAiAssistant.isAiFeatureEnabled({
       envKey: 'AI_ASSISTANT_ENABLED',
       iniParamKey: 'sifrantiAiEnabled',
@@ -227,6 +264,24 @@ function createApp(options = {}) {
     });
   });
 
+  // Preklop aktivnega podjetja (FIRMA — po vzoru Delphi MainSifranti.edFirma)
+  app.post('/select-firma', async (req, res) => {
+    const firmaId = String(req.body?.firmaId || '0').trim();
+    const rawReturn = String(req.body?.returnTo || '/').trim();
+    const safeReturn = rawReturn.startsWith('/') && !rawReturn.startsWith('//') ? rawReturn : '/';
+    if (firmaId === '0' || !firmaId) {
+      req.session.activeFirma = { id: '0', naziv: 'Vse firme' };
+    } else {
+      const firme = await loadAvailableFirme();
+      const found = firme.find((f) => String(f.id) === firmaId);
+      req.session.activeFirma = found || { id: firmaId, naziv: `Firma ${firmaId}` };
+    }
+    if (req.session?.user) {
+      req.session.user.activeFirma = req.session.activeFirma;
+    }
+    return res.redirect(safeReturn);
+  });
+
   // Kompleksni moduli (ločeni od standardnega pregleda/izbora šifranta!)
   app.use('/moduli/nivo4', createNivo4ModuleRoutes());
   app.use('/moduli/recepture', createReceptureRoutes());
@@ -240,6 +295,7 @@ function createApp(options = {}) {
   app.use('/moduli/likvidacija', createLikvidacijaRoutes());
   app.use('/moduli/delovni-nalogi', createDelovniNalogiRoutes());
   app.use('/moduli/jedilni-listi', createJedilniListiRoutes());
+  app.use('/moduli/servis', createServisRoutes());
 
   // Centralni pogon za vse šifrante (vsi znani šifranti prek @ros/skupni)
   app.get('/sifranti', (_req, res) => res.redirect('/register'));
@@ -353,10 +409,11 @@ function createApp(options = {}) {
       logTurn: logSifrantiAiTurn,
       enableDecisionRouter: true,
       decisionIntents: {
-        sifranti_search: 'Iskanje, filtriranje in pregled zapisov v šifrantih (partnerji, artikli, pošte, konti)',
-        sifranti_edit: 'Dodajanje, urejanje, preverjanje duplikatov ali nastavitev atributov šifrantov',
-        nivo4_manage: 'Upravljanje artiklov NIVO4/NIVO4A, cenikov, normativov, EM in razvrščanja v NIVO1-NIVO3',
-        help_tutorial: 'Navodila za uporabo aplikacije ROS Šifranti, filtrov ali poslovnih pravil',
+        sifranti_search: 'Iskanje, filtriranje, primerjava in pregled zapisov v šifrantih (partnerji, VIES, artikli, pošte, konti, plačila)',
+        sifranti_edit: 'Dodajanje, urejanje, masovna sprememba cen, preverjanje duplikatov ali nastavitev atributov šifrantov',
+        nivo4_manage: 'Upravljanje artiklov NIVO4/NIVO4A, Where-Used uporaba, ceniki, kalkulacije marže, recepture/normativi, jedilni listi',
+        operativa_moduli: 'Darilni boni in slabitev, bazenske karte, mobilne blagajne (MOBILE/MOBINI/hitre tipke), delovni nalogi, likvidacija, lojalnost, servisna diagnostika',
+        help_tutorial: 'Navodila za uporabo aplikacije ROS Šifranti, vodiči zaslonov, filtrov ali poslovnih pravil',
         out_of_scope: 'Nepovezana tema ali poskus zlorabe izven aplikacije ROS Šifranti'
       }
     })
@@ -397,7 +454,8 @@ function createApp(options = {}) {
       nivo4Options: {
         nivo4aUrl: '/sifranti/nivo4a',
         nivo5Url: '/sifranti/nivo5',
-        recepturaBaseUrl: '/moduli/recepture'
+        recepturaBaseUrl: '/moduli/recepture',
+        whereUsedUrl: '/moduli/nivo4/uporaba'
       }
     })
   );

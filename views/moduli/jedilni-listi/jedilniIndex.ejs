@@ -225,3 +225,16 @@
     </div>
   </div>
 </div>
+
+<script>
+  window.getRosAiScreenContext = function () {
+    return {
+      path: window.location.pathname,
+      screenId: 'jedilni_listi',
+      strmId: <%- JSON.stringify(filters.strmId || '') %>,
+      strmNaziv: <%- JSON.stringify(filters.strmNaziv || '') %>,
+      datum: <%- JSON.stringify(filters.datum || '') %>,
+      visibleCount: <%= Number((rows || []).length) %>
+    };
+  };
+</script>

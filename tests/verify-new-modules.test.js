@@ -38,9 +38,25 @@ test('1. Vseh 9 novih sklopov je registriranih v levem meniju (menuConfig.js) in
     assert.ok(groupKeys.has(mk), `Menijska skupina ${mk} mora obstajati v menuConfig.js`);
   }
 
-  // Mobile meni mora imeti natanko 9 postavk kot na sliki priloge
+  // Kasa & Mobile meni mora vsebovati vseh 9 prvotnih Mobile postavk + 3 Kasa/Gastro šifrante (skupaj 12)
   const mnuMobile = SIDEBAR_MENU_GROUPS.find((g) => g.menuKey === 'mnuMobile');
-  assert.equal(mnuMobile.items.length, 9);
+  assert.equal(mnuMobile.items.length, 12);
+  for (const href of [
+    '/moduli/mobile/prodajna-mesta',
+    '/moduli/mobile/hitre-tipke',
+    '/moduli/mobile/web-print',
+    '/moduli/mobile/aktivacija',
+    '/sifranti/mobile-naprave',
+    '/sifranti/mobile-placila',
+    '/sifranti/mobile-printer-naroc',
+    '/sifranti/pos-tiskalniki',
+    '/sifranti/pos-vrste-tiskalnikov',
+    '/sifranti/vrste-placil',
+    '/sifranti/np-makro',
+    '/sifranti/pos-dodatki'
+  ]) {
+    assert.ok(mnuMobile.items.some((i) => i.href === href), `mnuMobile mora vsebovati ${href}`);
+  }
 
   // Likvidacija meni mora imeti natanko 5 postavk kot na sliki priloge
   const mnuLikv = SIDEBAR_MENU_GROUPS.find((g) => g.menuKey === 'mnuLikvidacija');

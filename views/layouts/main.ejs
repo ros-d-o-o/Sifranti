@@ -8,6 +8,8 @@
   <script src="/vendor/ros-pickers.js"></script>
   <script src="/vendor/ros-grid-filter.js"></script>
   <script src="/vendor/ros-date-input.js"></script>
+  <script defer src="/vendor/ros-tour.js"></script>
+  <script defer src="/js/sifranti-tours.js"></script>
   <script defer src="https://unpkg.com/alpinejs@3.13.10/dist/cdn.min.js"></script>
   <style>[x-cloak] { display: none !important; }</style>
   <% if (user) { %>
@@ -83,11 +85,39 @@
 
       <% if (user) { %>
         <div class="flex items-center gap-2 text-xs shrink-0">
+          <% if (Array.isArray(locals.availableFirme) && locals.availableFirme.length > 0) { %>
+            <form method="POST" action="/select-firma" class="hidden sm:flex items-center gap-1 bg-slate-800 border border-slate-700 rounded px-2 py-0.5">
+              <input type="hidden" name="returnTo" value="<%= fullUrl || '/' %>" />
+              <span class="text-slate-400 text-[11px]" title="Aktivna firma (MainSifranti.edFirma)">🏢</span>
+              <select
+                name="firmaId"
+                onchange="this.form.submit()"
+                class="bg-transparent text-slate-100 text-[11px] font-semibold focus:outline-none cursor-pointer max-w-[140px]"
+                title="Izberi aktivno podjetje (FIRMA)"
+              >
+                <option value="0" class="bg-slate-900 text-white" <%= !locals.activeFirma || String(locals.activeFirma.id) === '0' ? 'selected' : '' %>>Vse firme</option>
+                <% locals.availableFirme.forEach(function(f) { %>
+                  <option value="<%= f.id %>" class="bg-slate-900 text-white" <%= locals.activeFirma && String(locals.activeFirma.id) === String(f.id) ? 'selected' : '' %>>
+                    [<%= f.id %>] <%= f.naziv %>
+                  </option>
+                <% }); %>
+              </select>
+            </form>
+          <% } %>
           <span class="hidden md:inline text-slate-300 font-medium"><%= user.naziv || user.name || user.username %></span>
           <a href="/password-change" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Geslo</a>
           <form method="POST" action="/logout" class="inline" onsubmit="try{sessionStorage.removeItem('sifranti_tab_active')}catch(_){}">
             <button type="submit" class="px-2.5 py-1 rounded bg-rose-700 hover:bg-rose-600 text-white font-semibold cursor-pointer">Odjava</button>
           </form>
+          <button
+            type="button"
+            data-ros-tour-trigger="1"
+            class="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition shrink-0 cursor-pointer"
+            title="Zaženi interaktivni vodič po trenutnem zaslonu"
+          >
+            <span>❓</span>
+            <span class="hidden xl:inline">Vodič</span>
+          </button>
           <% if (!iniParams || iniParams.chatbotPanelEnabled !== false) { %>
             <button
               type="button"
@@ -213,6 +243,18 @@
           const target = String(eff.url).startsWith('/') ? bp + eff.url : eff.url;
           window.setTimeout(function () {
             window.location.href = target;
+          }, 150);
+          return;
+        }
+        if (eff.type === 'tour-highlight' && window.RosTour && typeof window.RosTour.highlightElement === 'function') {
+          window.setTimeout(function () {
+            window.RosTour.highlightElement(eff.selector, eff.title || 'Tukaj kliknite', eff.description || '');
+          }, 150);
+          return;
+        }
+        if (eff.type === 'tour-start' && window.RosTour && typeof window.RosTour.startForCurrentScreen === 'function') {
+          window.setTimeout(function () {
+            window.RosTour.startForCurrentScreen(eff.tourId || null);
           }, 150);
         }
       });

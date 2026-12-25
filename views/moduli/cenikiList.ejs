@@ -13,6 +13,10 @@
          class="px-3 py-1.5 rounded-lg text-xs font-semibold border <%= mode === 'active' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50' %>">
         Aktivni ceniki
       </a>
+      <a href="/moduli/ceniki/po-artiklu"
+         class="px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-300 hover:bg-indigo-100 text-xs font-semibold text-indigo-800">
+        🏷️ Po artiklu (NIVO4)
+      </a>
       <a href="/moduli/ceniki/export.csv?mode=<%= mode %>&datum=<%= encodeURIComponent(datumIso || '') %>&q=<%= encodeURIComponent(q || '') %>"
          class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">
         Izvoz CSV

@@ -51,6 +51,57 @@ function createCenikiRoutes() {
     }
   });
 
+  // 2b. Ceniki po artiklu NIVO4 čez vsa STRM (FormCenikPoNivo4)
+  router.get('/po-artiklu', async (req, res, next) => {
+    try {
+      const nivo4Id = String(req.query.nivo4Id || '').trim();
+      const onlyActive = req.query.onlyActive !== '0';
+      const datumOd = String(req.query.datumOd || '').trim();
+      let result = null;
+      let err = String(req.query.err || '');
+      if (nivo4Id) {
+        const out = await cenikiService.listCenikiByNivo4(nivo4Id, { onlyActive, datumOd });
+        if (out.ok) result = out;
+        else err = out.error || 'Artikel ni najden.';
+      }
+      return res.render('moduli/cenikPoArtiklu', {
+        title: result?.article ? `Ceniki po artiklu [${result.article.NIVO4_ID}] ${result.article.NAZIV}` : 'Ceniki — Pregled po artiklu (NIVO4)',
+        nivo4Id,
+        onlyActive,
+        datumOd,
+        result,
+        msg: String(req.query.msg || ''),
+        err
+      });
+    } catch (e) {
+      return next(e);
+    }
+  });
+
+  router.post('/po-artiklu/posodobi', async (req, res, next) => {
+    try {
+      const nivo4Id = String(req.body.nivo4Id || '').trim();
+      const onlyActive = req.body.onlyActive === '0' ? '0' : '1';
+      const datumOd = String(req.body.datumOd || '').trim();
+      const out = await cenikiService.bulkUpdatePriceAcrossCeniki(
+        {
+          nivo4Id,
+          cenikIds: req.body.cenikIds || [],
+          cena1: req.body.cena1,
+          cena2: req.body.cena2
+        },
+        req.session?.user
+      );
+      const backQs = `nivo4Id=${encodeURIComponent(nivo4Id)}&onlyActive=${onlyActive}&datumOd=${encodeURIComponent(datumOd)}`;
+      if (!out.ok) {
+        return res.redirect(`/moduli/ceniki/po-artiklu?${backQs}&err=${encodeURIComponent(out.errors.join(' '))}`);
+      }
+      return res.redirect(`/moduli/ceniki/po-artiklu?${backQs}&msg=${encodeURIComponent(`Posodobljenih cenikov: ${out.updated}.`)}`);
+    } catch (e) {
+      return next(e);
+    }
+  });
+
   // 3. Izvoz seznama v CSV (EE8MSWIN1250 preko @ros/skupni exportService, če obstaja)
   router.get('/export.csv', async (req, res, next) => {
     try {
@@ -175,6 +226,90 @@ function createCenikiRoutes() {
       });
     } catch (err) {
       next(err);
+    }
+  });
+
+  // 8b. Kalkulacija marže in Food Cost % za cenik (FormKalkulacije)
+  router.get('/:cenikId/kalkulacija', async (req, res, next) => {
+    try {
+      const skladStrmId = Number(req.query.skladStrmId || 0);
+      const samoZRecepturo = req.query.samoZRecepturo === '1';
+      const data = await cenikiService.loadCenikKalkulacija(req.params.cenikId, { skladStrmId, samoZRecepturo });
+      if (!data) return res.status(404).send(`Cenik [${req.params.cenikId}] ne obstaja.`);
+      return res.render('moduli/cenikKalkulacija', {
+        title: `Kalkulacija marže — Cenik ${data.glava.CENIK_ID}`,
+        ...data
+      });
+    } catch (e) {
+      return next(e);
+    }
+  });
+
+  router.get('/:cenikId/kalkulacija/export.csv', async (req, res, next) => {
+    try {
+      const skladStrmId = Number(req.query.skladStrmId || 0);
+      const samoZRecepturo = req.query.samoZRecepturo === '1';
+      const data = await cenikiService.loadCenikKalkulacija(req.params.cenikId, { skladStrmId, samoZRecepturo });
+      if (!data) return res.status(404).send(`Cenik [${req.params.cenikId}] ne obstaja.`);
+      return rosSkupni.exportService.sendCsv(res, {
+        filename: `cenik_${data.glava.CENIK_ID}_kalkulacija.csv`,
+        columns: ['NIVO4_ID', 'NAZIV', 'COST_SOURCE', 'CENA1', 'DAVEK_PROC', 'PROD_NETO', 'NABAVNA_CENA', 'MARZA_EUR', 'FOOD_COST_PCT', 'PRIBITEK_PCT', 'FAKTOR'],
+        rows: data.rows.map((r) => ({
+          NIVO4_ID: r.NIVO4_ID,
+          NAZIV: r.NAZIV,
+          COST_SOURCE: r.COST_SOURCE,
+          CENA1: r.cena1.toFixed(2),
+          DAVEK_PROC: r.davekProc,
+          PROD_NETO: r.prodNeto.toFixed(4),
+          NABAVNA_CENA: r.nabavnaCena.toFixed(4),
+          MARZA_EUR: r.marzaEur.toFixed(4),
+          FOOD_COST_PCT: r.foodCostPct.toFixed(2),
+          PRIBITEK_PCT: r.pribitekPct.toFixed(2),
+          FAKTOR: r.faktor.toFixed(3)
+        }))
+      });
+    } catch (e) {
+      return next(e);
+    }
+  });
+
+  // 8c. Quick Edit (hitro inline urejanje cen/PLU) & Masovni % faktor
+  router.post('/:cenikId/quick-edit', async (req, res, next) => {
+    try {
+      let updates = [];
+      if (typeof req.body.updatesJson === 'string' && req.body.updatesJson.trim()) {
+        updates = JSON.parse(req.body.updatesJson);
+      }
+      const out = await cenikiService.applyQuickEditCenik(req.params.cenikId, updates, req.session?.user);
+      if (!out.ok) {
+        return res.redirect(`/moduli/ceniki/${req.params.cenikId}?err=${encodeURIComponent(out.errors.join(' '))}`);
+      }
+      return res.redirect(`/moduli/ceniki/${req.params.cenikId}?msg=${encodeURIComponent(`Quick Edit shranjen (posodobljenih vrstic: ${out.updated}).`)}`);
+    } catch (e) {
+      return next(e);
+    }
+  });
+
+  router.post('/:cenikId/faktor', async (req, res, next) => {
+    try {
+      const out = await cenikiService.applyBulkFactorCenik(
+        req.params.cenikId,
+        {
+          nivo1Id: req.body.nivo1Id,
+          nivo2Id: req.body.nivo2Id,
+          q: req.body.q,
+          faktor1: req.body.faktor1,
+          faktor2: req.body.faktor2,
+          roundDecimals: req.body.roundDecimals
+        },
+        req.session?.user
+      );
+      if (!out.ok) {
+        return res.redirect(`/moduli/ceniki/${req.params.cenikId}?err=${encodeURIComponent(out.errors.join(' '))}`);
+      }
+      return res.redirect(`/moduli/ceniki/${req.params.cenikId}?msg=${encodeURIComponent(`Faktor cen uporabljen na ${out.updated} vrsticah.`)}`);
+    } catch (e) {
+      return next(e);
     }
   });
 

@@ -1,0 +1,362 @@
+<div class="max-w-7xl mx-auto px-4 py-4 space-y-4">
+  <div class="flex flex-wrap items-center justify-start gap-2 pb-3 border-b border-slate-200 text-xs">
+    <a href="/moduli/servis?tab=diagnostika"
+       class="px-3 py-1.5 rounded-lg font-semibold border <%= tab === 'diagnostika' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50' %>">
+      🛡️ Diagnostika &amp; Servis
+    </a>
+    <a href="/moduli/servis?tab=storitve"
+       class="px-3 py-1.5 rounded-lg font-semibold border <%= tab === 'storitve' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50' %>">
+      🏨 Prenos NIVO4 → Storitve recepcije
+    </a>
+    <a href="/moduli/servis?tab=gishis"
+       class="px-3 py-1.5 rounded-lg font-semibold border <%= tab === 'gishis' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50' %>">
+      🔄 Prenos cenika GIS → HIS (predogled)
+    </a>
+    <a href="/kronologija" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 font-semibold text-slate-700">
+      📜 Kronologija
+    </a>
+  </div>
+
+  <div>
+    <h1 class="text-xl font-bold text-slate-800">🛠️ Diagnostični center, Servis in Prenosi</h1>
+    <p class="text-xs text-slate-500">
+      Varna spletna prenova servisnih orodij iz <code>MainSifranti</code>: vsaka obdelava najprej prikaže natančen Dry-Run predogled prizadetih zapisov in zahteva potrditev (z obveznim zapisom v <code>KRONOLOGIJA</code>).
+    </p>
+  </div>
+
+  <% if (msg) { %>
+    <div class="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">✅ <%= msg %></div>
+  <% } %>
+  <% if (err) { %>
+    <div class="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">⚠️ <%= err %></div>
+  <% } %>
+
+  <% if (tab === 'diagnostika') { %>
+    <!-- Kartice servisnih akcij -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+      <!-- 1. Auto Create Recepture -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-slate-800">🍲 Auto Create Recepture</h2>
+            <span class="px-2 py-0.5 rounded-full font-mono font-bold <%= diag.recepture.missingGrecept.length > 0 ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800' %>">
+              <%= diag.recepture.missingGrecept.length %> manjkajočih
+            </span>
+          </div>
+          <p class="text-slate-500 mt-1">Najde artikle <code>NIVO4</code> z nastavljeno <code>SIFRA_RECEPTURE</code> brez glave v <code>GRECEPT</code> in jih samodejno ustvari.</p>
+        </div>
+        <form method="POST" action="/moduli/servis/izvedi/auto-create-recepture"
+              data-confirm="Ali želite samodejno ustvariti <%= diag.recepture.missingGrecept.length %> manjkajočih glav receptur (GRECEPT)?"
+              data-confirm-title="Auto Create Recepture"
+              data-confirm-ok="Ustvari glave">
+          <button type="submit" <%= diag.recepture.missingGrecept.length === 0 ? 'disabled' : '' %>
+                  class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-semibold cursor-pointer">
+            ▶ Ustvari manjkajoče GRECEPT
+          </button>
+        </form>
+      </div>
+
+      <!-- 2. Kontrola receptur (rekurzije / sirote) -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-slate-800">⚠️ Kontrola receptur (ARECEPT)</h2>
+            <span class="px-2 py-0.5 rounded-full font-mono font-bold <%= (diag.recepture.recursions.length + diag.recepture.orphanNivo4.length) > 0 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800' %>">
+              <%= diag.recepture.recursions.length + diag.recepture.orphanNivo4.length %> napak
+            </span>
+          </div>
+          <p class="text-slate-500 mt-1">
+            Rekurzije: <strong><%= diag.recepture.recursions.length %></strong> · Sirote brez NIVO4: <strong><%= diag.recepture.orphanNivo4.length %></strong> · Sestavine s ceno 0: <strong><%= diag.recepture.zeroPrice.length %></strong>.
+          </p>
+        </div>
+        <form method="POST" action="/moduli/servis/izvedi/clean-recepture-errors"
+              data-confirm="Ali res želite odstraniti <%= diag.recepture.recursions.length + diag.recepture.orphanNivo4.length %> neveljavnih vrstic ARECEPT (rekurzije in neobstoječi NIVO4)?"
+              data-confirm-title="Čiščenje napak ARECEPT"
+              data-confirm-danger="1"
+              data-confirm-ok="Odstrani napake">
+          <button type="submit" <%= (diag.recepture.recursions.length + diag.recepture.orphanNivo4.length) === 0 ? 'disabled' : '' %>
+                  class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white font-semibold cursor-pointer">
+            🗑️ Odstrani rekurzije/sirote
+          </button>
+        </form>
+      </div>
+
+      <!-- 3. Obnova PLU & NIVO1/2 v cenikih -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-slate-800">🏷️ Osveži Cenik (PLU / NIVO1-2)</h2>
+            <span class="px-2 py-0.5 rounded-full font-mono font-bold <%= diag.cenikiNivo4.pluMismatchCount > 0 ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800' %>">
+              <%= diag.cenikiNivo4.pluMismatchCount %> odstopanj
+            </span>
+          </div>
+          <p class="text-slate-500 mt-1">Uskladi <code>PLU</code>, <code>NIVO1_ID</code> in <code>NIVO2_ID</code> v <code>CENIKVR</code> glede na matični <code>NIVO4</code>.</p>
+        </div>
+        <form method="POST" action="/moduli/servis/izvedi/sync-cenik-plu-nivo"
+              data-confirm="Ali želite uskladiti PLU, NIVO1_ID in NIVO2_ID v tabeli CENIKVR iz NIVO4?"
+              data-confirm-title="Osveži Cenik"
+              data-confirm-ok="Uskladi CENIKVR">
+          <button type="submit" <%= diag.cenikiNivo4.pluMismatchCount === 0 ? 'disabled' : '' %>
+                  class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white font-semibold cursor-pointer">
+            🔄 Uskladi PLU &amp; NIVO1-2
+          </button>
+        </form>
+      </div>
+
+      <!-- 4. Čiščenje neaktivnih NIVO4 iz cenikov -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-slate-800">🧹 Neaktivni NIVO4 v cenikih</h2>
+            <span class="px-2 py-0.5 rounded-full font-mono font-bold <%= diag.cenikiNivo4.inactiveInCenik.length > 0 ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800' %>">
+              <%= diag.cenikiNivo4.inactiveInCenik.length %> vrstic
+            </span>
+          </div>
+          <p class="text-slate-500 mt-1">Najde vrstice <code>CENIKVR</code>, kjer ima artikel v <code>NIVO4</code> nastavljen <code>V_UPORABI = 2</code>.</p>
+        </div>
+        <form method="POST" action="/moduli/servis/izvedi/clean-inactive-cenik"
+              data-confirm="Ali res želite izbrisati <%= diag.cenikiNivo4.inactiveInCenik.length %> vrstic iz CENIKVR za neaktivne artikle (V_UPORABI = 2)?"
+              data-confirm-title="Čiščenje neaktivnih NIVO4 iz cenikov"
+              data-confirm-danger="1"
+              data-confirm-ok="Odstrani iz cenikov">
+          <button type="submit" <%= diag.cenikiNivo4.inactiveInCenik.length === 0 ? 'disabled' : '' %>
+                  class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white font-semibold cursor-pointer">
+            🧹 Počisti neaktivne iz CENIKVR
+          </button>
+        </form>
+      </div>
+
+      <!-- 5. Uskladitev davčnih tarif NIVO4 iz NIVO3 -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-slate-800">💶 Tarife NIVO4 iz NIVO3</h2>
+            <span class="px-2 py-0.5 rounded-full font-mono font-bold <%= diag.cenikiNivo4.tarifaMismatch.length > 0 ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800' %>">
+              <%= diag.cenikiNivo4.tarifaMismatch.length %> odstopanj
+            </span>
+          </div>
+          <p class="text-slate-500 mt-1">Artikli <code>NIVO4</code>, pri katerih se prodajna ali nabavna DDV tarifa razlikuje od nadrejenega <code>NIVO3</code>.</p>
+        </div>
+        <form method="POST" action="/moduli/servis/izvedi/sync-nivo4-tarife-from-nivo3"
+              data-confirm="Ali želite prepisati TARIFA_ID in NABAVNA_TARIFA_ID na <%= diag.cenikiNivo4.tarifaMismatch.length %> artiklih NIVO4 iz njihovih skupin NIVO3?"
+              data-confirm-title="Uskladitev tarif NIVO4 iz NIVO3"
+              data-confirm-ok="Uskladi tarife">
+          <button type="submit" <%= diag.cenikiNivo4.tarifaMismatch.length === 0 ? 'disabled' : '' %>
+                  class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white font-semibold cursor-pointer">
+            🔄 Uskladi tarife iz NIVO3
+          </button>
+        </form>
+      </div>
+
+      <!-- 6. Osveži NIVO5 (NIVO4BAR) -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-slate-800">🔢 Osveži NIVO5 (NIVO4BAR)</h2>
+            <span class="px-2 py-0.5 rounded-full font-mono font-bold <%= diag.cenikiNivo4.missingNivo5Count > 0 ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800' %>">
+              <%= diag.cenikiNivo4.missingNivo5Count %> manjkajočih
+            </span>
+          </div>
+          <p class="text-slate-500 mt-1">Aktivni artikli <code>NIVO4</code>, ki še nimajo osnovnega zapisa v tabeli črtnih kod <code>NIVO4BAR</code>.</p>
+        </div>
+        <form method="POST" action="/moduli/servis/izvedi/sync-nivo5-missing"
+              data-confirm="Ali želite dodati manjkajoče zapise (<%= diag.cenikiNivo4.missingNivo5Count %>) v tabelo NIVO4BAR?"
+              data-confirm-title="Osveži NIVO5"
+              data-confirm-ok="Vstavi v NIVO4BAR">
+          <button type="submit" <%= diag.cenikiNivo4.missingNivo5Count === 0 ? 'disabled' : '' %>
+                  class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-semibold cursor-pointer">
+            ➕ Dodaj manjkajoče NIVO5
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Podrobne tabele odkritih nepravilnosti -->
+    <% if (diag.cenikiNivo4.tarifaMismatch.length > 0) { %>
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs font-bold text-amber-900">
+          Odstopanja DDV tarif: NIVO4 vs NIVO3 (<%= diag.cenikiNivo4.tarifaMismatch.length %>)
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="servis-tarifa-mismatch">
+            <thead class="bg-slate-800 text-white">
+              <tr>
+                <th class="px-3 py-2 text-right">NIVO4_ID</th>
+                <th class="px-3 py-2 text-left">Naziv</th>
+                <th class="px-3 py-2 text-right">NIVO3_ID</th>
+                <th class="px-3 py-2 text-right">N4 Tarifa</th>
+                <th class="px-3 py-2 text-right">N3 Tarifa</th>
+                <th class="px-3 py-2 text-right">N4 Nab. tarifa</th>
+                <th class="px-3 py-2 text-right">N3 Nab. tarifa</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <% diag.cenikiNivo4.tarifaMismatch.forEach(function(r) { %>
+                <tr>
+                  <td class="px-3 py-1.5 text-right font-mono font-semibold"><a href="/moduli/nivo4/vnos/<%= r.NIVO4_ID %>" class="text-blue-700 hover:underline"><%= r.NIVO4_ID %></a></td>
+                  <td class="px-3 py-1.5"><%= r.NAZIV %></td>
+                  <td class="px-3 py-1.5 text-right font-mono"><%= r.NIVO3_ID %></td>
+                  <td class="px-3 py-1.5 text-right font-mono text-rose-700 font-bold"><%= r.N4_TARIFA ?? '—' %></td>
+                  <td class="px-3 py-1.5 text-right font-mono text-emerald-700 font-bold"><%= r.N3_TARIFA ?? '—' %></td>
+                  <td class="px-3 py-1.5 text-right font-mono"><%= r.N4_NAB_TARIFA ?? '—' %></td>
+                  <td class="px-3 py-1.5 text-right font-mono"><%= r.N3_NAB_TARIFA ?? '—' %></td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    <% } %>
+
+    <% if (diag.jedilni.selfRef.length > 0) { %>
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-4 py-2 bg-rose-50 border-b border-rose-200 text-xs font-bold text-rose-900">
+          Kontrola sestave jedilnih listov — krožne reference (<%= diag.jedilni.selfRef.length %>)
+        </div>
+        <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="servis-jedilni-check">
+          <thead class="bg-slate-800 text-white">
+            <tr>
+              <th class="px-3 py-2 text-right">Jedilni ID</th>
+              <th class="px-3 py-2 text-right">STRM</th>
+              <th class="px-3 py-2 text-left">Naziv jedilnika</th>
+              <th class="px-3 py-2 text-right">NIVO4_ID</th>
+              <th class="px-3 py-2 text-left">Artikel</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <% diag.jedilni.selfRef.forEach(function(j) { %>
+              <tr>
+                <td class="px-3 py-1.5 text-right font-mono"><a href="/moduli/jedilni-listi/<%= j.JEDILNI_ID %>" class="text-blue-700 hover:underline"><%= j.JEDILNI_ID %></a></td>
+                <td class="px-3 py-1.5 text-right font-mono"><%= j.STR_MESTO_ID %></td>
+                <td class="px-3 py-1.5"><%= j.JEDILNI_NAZIV %></td>
+                <td class="px-3 py-1.5 text-right font-mono font-bold text-rose-700"><%= j.NIVO4_ID %></td>
+                <td class="px-3 py-1.5"><%= j.ARTIKEL_NAZIV %></td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+  <% } else if (tab === 'storitve' && prenosStoritve) { %>
+    <form method="GET" action="/moduli/servis" class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm flex flex-wrap items-end gap-3 text-xs">
+      <input type="hidden" name="tab" value="storitve" />
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Filter NIVO1 ID</label>
+        <input type="number" name="nivo1Id" value="<%= filters.nivo1Id %>" placeholder="vsi" class="w-28 border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono" />
+      </div>
+      <div class="flex-1 min-w-[200px]">
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Iskanje (naziv / šifra)</label>
+        <input type="text" name="q" value="<%= filters.q %>" placeholder="Išči..." class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5" />
+      </div>
+      <button type="submit" class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer">Osveži</button>
+    </form>
+
+    <form method="POST" action="/moduli/servis/prenos-storitve"
+          data-confirm="Ali želite prenesti označene artikle NIVO4 v DBRECEPC.STORITEV (vrsta storitve 8 — Gastro)?"
+          data-confirm-title="Prenos NIVO4 → Storitve recepcije"
+          data-confirm-ok="Prenesi označene"
+          class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span>Manjkajočih v HIS (<code>STORITEV</code> vr. 8): <strong><%= prenosStoritve.missingCount %></strong> · Že prenesenih: <strong><%= prenosStoritve.existingCount %></strong></span>
+        <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer">
+          🏨 Prenesi označene v Storitve recepcije
+        </button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="servis-prenos-storitve">
+          <thead class="bg-slate-800 text-white">
+            <tr>
+              <th class="px-3 py-2 text-center w-10" data-no-filter="1">Izbor</th>
+              <th class="px-3 py-2 text-right">NIVO4_ID</th>
+              <th class="px-3 py-2 text-left">Naziv</th>
+              <th class="px-3 py-2 text-right">NIVO1</th>
+              <th class="px-3 py-2 text-right">Tarifa</th>
+              <th class="px-3 py-2 text-left">Status v DBRECEPC.STORITEV</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <% prenosStoritve.items.forEach(function(it) { %>
+              <tr class="<%= it.existsInHis ? 'text-slate-400' : 'hover:bg-blue-50/50' %>">
+                <td class="px-3 py-1.5 text-center">
+                  <% if (!it.existsInHis) { %>
+                    <input type="checkbox" name="nivo4Ids" value="<%= it.NIVO4_ID %>" class="rounded border-slate-300 text-emerald-600" />
+                  <% } %>
+                </td>
+                <td class="px-3 py-1.5 text-right font-mono font-semibold"><%= it.NIVO4_ID %></td>
+                <td class="px-3 py-1.5 font-medium"><%= it.NAZIV %></td>
+                <td class="px-3 py-1.5 text-right font-mono"><%= it.NIVO1_ID ?? '' %></td>
+                <td class="px-3 py-1.5 text-right font-mono"><%= it.TARIFA_ID ?? '' %></td>
+                <td class="px-3 py-1.5">
+                  <% if (it.existsInHis) { %>
+                    <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">✅ Že obstaja</span>
+                  <% } else { %>
+                    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">Manjka v HIS</span>
+                  <% } %>
+                </td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    </form>
+  <% } else if (tab === 'gishis' && gisHis) { %>
+    <form method="GET" action="/moduli/servis" class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm flex flex-wrap items-end gap-3 text-xs">
+      <input type="hidden" name="tab" value="gishis" />
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Izvorni GIS Cenik ID</label>
+        <input type="number" name="gisCenikId" value="<%= gisHis.defaults.gisCenikId || '' %>" required placeholder="npr. 120" class="w-32 border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono" />
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ciljni HIS Obrat ID</label>
+        <input type="number" name="hisObratId" value="<%= gisHis.defaults.hisObratId || '' %>" placeholder="npr. 1" class="w-32 border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono" />
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">HIS Pogodba</label>
+        <select name="pogodbaId" class="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+          <option value="999999" <%= Number(gisHis.defaults.pogodbaId) === 999999 ? 'selected' : '' %>>999999 — Individualni cenik</option>
+          <option value="999998" <%= Number(gisHis.defaults.pogodbaId) === 999998 ? 'selected' : '' %>>999998 — Skupinski cenik</option>
+        </select>
+      </div>
+      <button type="submit" class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer">Pripravi predogled</button>
+    </form>
+
+    <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden text-xs">
+      <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <span>Vrstic v GIS ceniku (Cena &gt; 0): <strong><%= gisHis.summary.total %></strong> · Pripravljenih v HIS <code>STORITEV</code>: <strong class="text-emerald-700"><%= gisHis.summary.ready %></strong> · Manjka storitev: <strong class="text-amber-800"><%= gisHis.summary.missingStoritev || 0 %></strong></span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="servis-gis-his">
+          <thead class="bg-slate-800 text-white">
+            <tr>
+              <th class="px-3 py-2 text-right">NIVO4_ID</th>
+              <th class="px-3 py-2 text-left">Naziv</th>
+              <th class="px-3 py-2 text-right">Cena 1</th>
+              <th class="px-3 py-2 text-right">Cena 2</th>
+              <th class="px-3 py-2 text-left">HIS Storitev (vr. 8)</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <% if (!gisHis.rows.length) { %>
+              <tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">Vpišite izvorni GIS Cenik ID in kliknite »Pripravi predogled«.</td></tr>
+            <% } %>
+            <% gisHis.rows.forEach(function(r) { %>
+              <tr>
+                <td class="px-3 py-1.5 text-right font-mono font-semibold"><%= r.NIVO4_ID %></td>
+                <td class="px-3 py-1.5"><%= r.NAZIV %></td>
+                <td class="px-3 py-1.5 text-right font-mono font-semibold"><%= Number(r.CENA1 || 0).toFixed(2) %></td>
+                <td class="px-3 py-1.5 text-right font-mono"><%= Number(r.CENA2 || 0).toFixed(2) %></td>
+                <td class="px-3 py-1.5">
+                  <% if (r.hasHisStoritev) { %>
+                    <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">✅ Pripravljeno</span>
+                  <% } else { %>
+                    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">⚠️ Najprej prenesi NIVO4 → Storitve</span>
+                  <% } %>
+                </td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  <% } %>
+</div>

@@ -394,3 +394,18 @@
     </div>
   </div>
 </div>
+
+<script>
+  window.getRosAiScreenContext = function () {
+    return {
+      path: window.location.pathname,
+      screenId: 'receptura_detail',
+      entityId: <%= Number(glava.RECEPTURA_ID || 0) %>,
+      recepturaId: <%= Number(glava.RECEPTURA_ID || 0) %>,
+      naziv: <%- JSON.stringify(glava.NAZIV || '') %>,
+      strmZaCene: <%= Number(strmZaCene || 0) %>,
+      recepturePoCasu: <%= Boolean(rules && rules.recepturePoCasu) %>,
+      sestavineCount: <%= Number((vrstice || []).length) %>
+    };
+  };
+</script>

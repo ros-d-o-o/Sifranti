@@ -1,0 +1,124 @@
+<div class="max-w-7xl mx-auto px-4 py-4 space-y-4">
+  <div class="flex flex-wrap items-center justify-start gap-2 pb-3 border-b border-slate-200">
+    <a href="/moduli/ceniki/<%= glava.CENIK_ID %>" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">
+      ← Nazaj na cenik #<%= glava.CENIK_ID %>
+    </a>
+    <a href="/moduli/ceniki/<%= glava.CENIK_ID %>/kalkulacija/export.csv?skladStrmId=<%= skladStrmId %>&samoZRecepturo=<%= samoZRecepturo ? '1' : '0' %>"
+       class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">
+      📥 Izvoz CSV (CP1250)
+    </a>
+  </div>
+
+  <div>
+    <h1 class="text-xl font-bold text-slate-800">📈 Kalkulacija marže in Food Cost — Cenik #<%= glava.CENIK_ID %> (<%= glava.NAZIV %>)</h1>
+    <p class="text-xs text-slate-500">
+      Primerjava neto prodajne cene (brez DDV) z nabavno vrednostjo normativa (<code>ARECEPT</code>) oz. skladiščne nabavne cene (<code>MATE_NCENE_GL</code>) po vzoru <code>FormKalkulacije</code>.
+    </p>
+  </div>
+
+  <form method="GET" action="/moduli/ceniki/<%= glava.CENIK_ID %>/kalkulacija" class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm flex flex-wrap items-end gap-3 text-xs">
+    <div>
+      <label class="block text-[11px] font-semibold text-slate-600 mb-1">Skladišče za nabavne cene (MATE_NCENE_GL)</label>
+      <select name="skladStrmId" class="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white min-w-[240px]">
+        <% (strmList || []).forEach(function(s) { %>
+          <option value="<%= s.STR_MESTO_ID %>" <%= Number(skladStrmId) === Number(s.STR_MESTO_ID) ? 'selected' : '' %>>
+            [<%= s.STR_MESTO_ID %>] <%= s.NAZIV %>
+          </option>
+        <% }); %>
+      </select>
+    </div>
+    <label class="inline-flex items-center gap-1.5 pb-1.5 cursor-pointer select-none font-medium text-slate-700">
+      <input type="checkbox" name="samoZRecepturo" value="1" <%= samoZRecepturo ? 'checked' : '' %> class="rounded border-slate-300 text-blue-600" />
+      <span>Samo artikli z recepturo</span>
+    </label>
+    <button type="submit" class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer">
+      Preračunaj
+    </button>
+  </form>
+
+  <!-- KPI kartice -->
+  <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+    <div class="bg-white border border-slate-200 rounded-xl p-3">
+      <div class="text-[10px] uppercase font-semibold text-slate-500">Vseh vrstic</div>
+      <div class="text-lg font-extrabold text-slate-900"><%= summary.total %></div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3">
+      <div class="text-[10px] uppercase font-semibold text-slate-500">Povpr. Food Cost</div>
+      <div class="text-lg font-extrabold text-indigo-700"><%= summary.avgFoodCostPct.toFixed(1) %> %</div>
+    </div>
+    <div class="bg-rose-50 border border-rose-200 rounded-xl p-3">
+      <div class="text-[10px] uppercase font-semibold text-rose-700">Negativna marža</div>
+      <div class="text-lg font-extrabold text-rose-800"><%= summary.negativeCount %></div>
+    </div>
+    <div class="bg-amber-50 border border-amber-200 rounded-xl p-3">
+      <div class="text-[10px] uppercase font-semibold text-amber-700">Visok Food Cost (&gt;40%)</div>
+      <div class="text-lg font-extrabold text-amber-900"><%= summary.highFoodCostCount %></div>
+    </div>
+    <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+      <div class="text-[10px] uppercase font-semibold text-slate-500">Brez nabavne cene</div>
+      <div class="text-lg font-extrabold text-slate-700"><%= summary.noCostCount %></div>
+    </div>
+  </div>
+
+  <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="cenik-kalkulacija">
+        <thead class="bg-slate-800 text-white">
+          <tr>
+            <th class="px-2.5 py-2 text-left" data-no-filter="1">Akcija</th>
+            <th class="px-2.5 py-2 text-right">NIVO4</th>
+            <th class="px-2.5 py-2 text-left">Naziv artikla</th>
+            <th class="px-2.5 py-2 text-left">Vir nab. cene</th>
+            <th class="px-2.5 py-2 text-right">Cena 1 (bruto)</th>
+            <th class="px-2.5 py-2 text-right">DDV %</th>
+            <th class="px-2.5 py-2 text-right">Neto cena</th>
+            <th class="px-2.5 py-2 text-right">Nabavna cena</th>
+            <th class="px-2.5 py-2 text-right">Marža (EUR)</th>
+            <th class="px-2.5 py-2 text-right">Food Cost %</th>
+            <th class="px-2.5 py-2 text-right">Pribitek %</th>
+            <th class="px-2.5 py-2 text-right">Faktor</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          <% if (!rows.length) { %>
+            <tr><td colspan="12" class="px-4 py-8 text-center text-slate-400">Cenik nima vrstic za izračun kalkulacije.</td></tr>
+          <% } %>
+          <% rows.forEach(function(r) { %>
+            <tr class="<%= r.status === 'NEGATIVE' ? 'bg-rose-50/80' : (r.status === 'HIGH_FC' ? 'bg-amber-50/60' : 'hover:bg-blue-50/40') %>">
+              <td class="px-2.5 py-1.5 whitespace-nowrap space-x-1">
+                <a href="/moduli/ceniki/<%= glava.CENIK_ID %>/vrstica/<%= r.NIVO4_ID %>" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold">Vrstica</a>
+                <% if (r.HAS_RECEPTURA) { %>
+                  <a href="/moduli/recepture/<%= r.SIFRA_RECEPTURE %>" class="px-2 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-[11px] font-semibold">Rec.</a>
+                <% } %>
+              </td>
+              <td class="px-2.5 py-1.5 text-right font-mono font-semibold"><%= r.NIVO4_ID %></td>
+              <td class="px-2.5 py-1.5 font-medium text-slate-900"><%= r.NAZIV %></td>
+              <td class="px-2.5 py-1.5">
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold <%= r.COST_SOURCE === 'Manjka' ? 'bg-slate-200 text-slate-600' : (r.COST_SOURCE === 'Receptura' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800') %>"><%= r.COST_SOURCE %></span>
+              </td>
+              <td class="px-2.5 py-1.5 text-right font-mono font-semibold"><%= r.cena1.toFixed(2) %></td>
+              <td class="px-2.5 py-1.5 text-right font-mono"><%= r.davekProc %>%</td>
+              <td class="px-2.5 py-1.5 text-right font-mono"><%= r.prodNeto.toFixed(2) %></td>
+              <td class="px-2.5 py-1.5 text-right font-mono"><%= r.nabavnaCena.toFixed(4) %></td>
+              <td class="px-2.5 py-1.5 text-right font-mono font-bold <%= r.marzaEur < 0 ? 'text-rose-700' : 'text-emerald-700' %>"><%= r.marzaEur.toFixed(2) %></td>
+              <td class="px-2.5 py-1.5 text-right font-mono font-bold <%= r.foodCostPct > 40 ? 'text-amber-800' : 'text-slate-800' %>"><%= r.foodCostPct.toFixed(1) %> %</td>
+              <td class="px-2.5 py-1.5 text-right font-mono"><%= r.pribitekPct.toFixed(1) %> %</td>
+              <td class="px-2.5 py-1.5 text-right font-mono"><%= r.faktor.toFixed(2) %>x</td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    window.getRosAiScreenContext = function () {
+      return {
+        cenikId: <%= Number(glava.CENIK_ID || 0) %>,
+        cenikNaziv: <%- JSON.stringify(glava.NAZIV || '') %>,
+        skladStrmId: <%= Number(skladStrmId || 0) %>,
+        kalkulacijaSummary: <%- JSON.stringify(summary) %>
+      };
+    };
+  </script>
+</div>

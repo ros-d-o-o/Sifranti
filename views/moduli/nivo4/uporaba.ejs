@@ -1,0 +1,376 @@
+<div
+  class="max-w-7xl mx-auto px-4 py-4 space-y-4"
+  x-data="{
+    tab: 'recepture',
+    nivo4Id: '<%= nivo4Id || '' %>',
+    nivo4Naziv: '<%= String(result?.article?.NAZIV || '').replace(/'/g, "\\'") %>',
+    openNivo4F2() {
+      if (typeof window.rosOpenF2Lookup !== 'function') return;
+      window.rosOpenF2Lookup({
+        type: 'nivo4',
+        title: 'F2 Izbor artikla NIVO4 za pregled uporabe',
+        returnFocusEl: this.$refs.nivo4Inp,
+        onSelect: (it) => {
+          this.nivo4Id = it.ID ?? it.id ?? '';
+          this.nivo4Naziv = it.NAZIV ?? it.naziv ?? '';
+          this.$nextTick(() => {
+            if (this.$refs.searchForm) this.$refs.searchForm.submit();
+          });
+        }
+      });
+    }
+  }"
+>
+  <div class="flex flex-wrap items-center justify-start gap-2 pb-3 border-b border-slate-200">
+    <a href="/sifranti/nivo4" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">
+      ← Nazaj na NIVO4
+    </a>
+    <% if (result && result.ok && result.article) { %>
+      <a href="/moduli/nivo4/vnos/<%= result.article.NIVO4_ID %>" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">
+        ✏️ Uredi artikel [<%= result.article.NIVO4_ID %>]
+      </a>
+      <a href="/moduli/ceniki/po-artiklu?nivo4Id=<%= result.article.NIVO4_ID %>" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">
+        🏷️ Ceniki po tem artiklu
+      </a>
+      <a href="/moduli/nivo4/uporaba/export.csv?nivo4Id=<%= result.article.NIVO4_ID %>&datumCeniki=<%= encodeURIComponent(datumCeniki || '') %>&datumJedilni=<%= encodeURIComponent(datumJedilni || '') %>"
+         class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">
+        📥 Izvoz CSV (CP1250)
+      </a>
+    <% } %>
+  </div>
+
+  <div>
+    <h1 class="text-xl font-bold text-slate-800">🔍 Kje je artikel NIVO4 uporabljen (Where-Used)</h1>
+    <p class="text-xs text-slate-500">
+      Celovit pregled vseh receptur (<code>ARECEPT</code>), prodajnih cenikov (<code>CENIKVR</code> / <code>CENIKVR_VR</code>), jedilnih listov (<code>JEDILNI_VR</code>), črtnih kod in NIVO4A pred spremembo ali deaktivacijo artikla (po vzoru <code>FormIsciNivo4All</code>).
+    </p>
+  </div>
+
+  <form x-ref="searchForm" method="GET" action="/moduli/nivo4/uporaba" class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-end gap-3">
+    <div class="min-w-[280px] flex-1">
+      <label class="block text-[11px] font-semibold text-slate-600 mb-1">Artikel NIVO4 (F2 iskanje) *</label>
+      <div class="flex gap-1.5">
+        <input
+          type="number"
+          name="nivo4Id"
+          x-ref="nivo4Inp"
+          x-model="nivo4Id"
+          @keydown.f2.prevent="openNivo4F2()"
+          placeholder="Šifra NIVO4"
+          required
+          class="w-32 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono bg-white"
+        />
+        <button type="button" @click="openNivo4F2()" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-blue-700 cursor-pointer">
+          F2
+        </button>
+        <input type="text" x-model="nivo4Naziv" readonly placeholder="Izberite artikel..." class="flex-1 border border-slate-200 bg-slate-50 rounded-lg px-2.5 py-1.5 text-xs text-slate-700" />
+      </div>
+    </div>
+    <div>
+      <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ceniki od datuma</label>
+      <input type="text" data-ros-date="true" placeholder="dd.mm.yyyy" maxlength="10" name="datumCeniki" value="<%= datumCeniki || '' %>"
+             class="w-32 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
+    </div>
+    <div>
+      <label class="block text-[11px] font-semibold text-slate-600 mb-1">Jedilni listi od datuma</label>
+      <input type="text" data-ros-date="true" placeholder="dd.mm.yyyy" maxlength="10" name="datumJedilni" value="<%= datumJedilni || '' %>"
+             class="w-32 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
+    </div>
+    <button type="submit" class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+      🔍 Preveri uporabo
+    </button>
+  </form>
+
+  <% if (err) { %>
+    <div class="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">⚠️ <%= err %></div>
+  <% } %>
+
+  <% if (result && result.ok) { %>
+    <!-- Kartica izbranega artikla -->
+    <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="font-mono font-bold text-blue-700 text-sm">[<%= result.article.NIVO4_ID %>]</span>
+          <span class="font-bold text-slate-900 text-sm"><%= result.article.NAZIV %></span>
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold <%= Number(result.article.V_UPORABI) === 1 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800' %>">
+            <%= Number(result.article.V_UPORABI) === 1 ? 'V uporabi' : 'Neaktiven (' + result.article.V_UPORABI + ')' %>
+          </span>
+        </div>
+        <div class="text-slate-500">
+          Hierarhija: <strong><%= result.article.NIVO1_NAZIV || result.article.NIVO1_ID %></strong> → <strong><%= result.article.NIVO2_NAZIV || result.article.NIVO2_ID %></strong> → <strong><%= result.article.NIVO3_NAZIV || result.article.NIVO3_ID %></strong>
+          · EM: <strong><%= result.article.EM_NAZIV || result.article.ENOTA_MERE_ID %></strong>
+          · DDV: <strong><%= result.article.DAVEK_PROC %>%</strong>
+          <% if (result.article.BAR_CODE) { %> · EAN: <code class="font-mono"><%= result.article.BAR_CODE %></code><% } %>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <div class="px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-center">
+          <div class="text-[10px] uppercase text-indigo-600 font-semibold">Recepture</div>
+          <div class="text-base font-extrabold text-indigo-900"><%= result.counts.recepture %></div>
+        </div>
+        <div class="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-center">
+          <div class="text-[10px] uppercase text-emerald-600 font-semibold">Ceniki / Paketi</div>
+          <div class="text-base font-extrabold text-emerald-900"><%= result.counts.ceniki %> / <%= result.counts.paketi %></div>
+        </div>
+        <div class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-center">
+          <div class="text-[10px] uppercase text-amber-600 font-semibold">Jedilni listi</div>
+          <div class="text-base font-extrabold text-amber-900"><%= result.counts.jedilni %></div>
+        </div>
+        <div class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-center">
+          <div class="text-[10px] uppercase text-slate-500 font-semibold">NIVO5 / NIVO4A</div>
+          <div class="text-base font-extrabold text-slate-800"><%= result.counts.barCodes %> / <%= result.counts.nivo4a %></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Zavihki -->
+    <div class="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2 text-xs">
+      <button type="button" @click="tab = 'recepture'"
+              :class="tab === 'recepture' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'"
+              class="px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
+        🍲 Recepture (<%= result.counts.recepture %>)
+      </button>
+      <button type="button" @click="tab = 'ceniki'"
+              :class="tab === 'ceniki' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'"
+              class="px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
+        🏷️ Ceniki (<%= result.counts.ceniki %>) &amp; Paketi (<%= result.counts.paketi %>)
+      </button>
+      <button type="button" @click="tab = 'jedilni'"
+              :class="tab === 'jedilni' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'"
+              class="px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
+        🍽️ Jedilni listi (<%= result.counts.jedilni %>)
+      </button>
+      <button type="button" @click="tab = 'nivo5'"
+              :class="tab === 'nivo5' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'"
+              class="px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
+        🔢 NIVO5 (<%= result.counts.barCodes %>) &amp; NIVO4A (<%= result.counts.nivo4a %>)
+      </button>
+    </div>
+
+    <!-- 1. Recepture -->
+    <div x-show="tab === 'recepture'" class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="where-used-recepture">
+          <thead class="bg-slate-800 text-white">
+            <tr>
+              <th class="px-3 py-2 text-left" data-no-filter="1">Akcija</th>
+              <th class="px-3 py-2 text-right">Receptura ID</th>
+              <th class="px-3 py-2 text-left">Naziv recepture</th>
+              <th class="px-3 py-2 text-right">Količina</th>
+              <th class="px-3 py-2 text-left">Firma</th>
+              <th class="px-3 py-2 text-left">Velja od</th>
+              <th class="px-3 py-2 text-left">Velja do</th>
+              <th class="px-3 py-2 text-right">Cena</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <% if (!result.recepture.length) { %>
+              <tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">Artikel se ne uporablja kot sestavina v nobeni recepturi.</td></tr>
+            <% } %>
+            <% result.recepture.forEach(function(r) { %>
+              <tr class="hover:bg-blue-50/50">
+                <td class="px-3 py-1.5">
+                  <a href="/moduli/recepture/<%= r.RECEPTURA_ID %>" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold">Odpri</a>
+                </td>
+                <td class="px-3 py-1.5 text-right font-mono font-semibold"><%= r.RECEPTURA_ID %></td>
+                <td class="px-3 py-1.5 font-medium text-slate-900"><%= r.RECEPTURA_NAZIV %></td>
+                <td class="px-3 py-1.5 text-right font-mono"><%= Number(r.KOLICINA || 0).toFixed(4) %></td>
+                <td class="px-3 py-1.5 font-mono"><%= r.FIRMA || '' %></td>
+                <td class="px-3 py-1.5 font-mono"><%= r.VELJA_OD_SLO || '' %></td>
+                <td class="px-3 py-1.5 font-mono"><%= r.VELJA_DO_SLO || '—' %></td>
+                <td class="px-3 py-1.5 text-right font-mono"><%= Number(r.CENA || 0).toFixed(4) %></td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 2. Ceniki + Paketi -->
+    <div x-show="tab === 'ceniki'" x-cloak class="space-y-4">
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700">Prodajni ceniki (CENIKVR)</div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="where-used-ceniki">
+            <thead class="bg-slate-800 text-white">
+              <tr>
+                <th class="px-3 py-2 text-left" data-no-filter="1">Akcija</th>
+                <th class="px-3 py-2 text-right">Cenik ID</th>
+                <th class="px-3 py-2 text-left">Datum</th>
+                <th class="px-3 py-2 text-left">Naziv cenika</th>
+                <th class="px-3 py-2 text-right">STRM</th>
+                <th class="px-3 py-2 text-left">Naziv STRM</th>
+                <th class="px-3 py-2 text-right">Cena 1</th>
+                <th class="px-3 py-2 text-right">Cena 2</th>
+                <th class="px-3 py-2 text-right">PLU</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <% if (!result.ceniki.length) { %>
+                <tr><td colspan="9" class="px-4 py-6 text-center text-slate-400">Artikel ni vključen v noben cenik za izbrano obdobje.</td></tr>
+              <% } %>
+              <% result.ceniki.forEach(function(c) { %>
+                <tr class="hover:bg-blue-50/50">
+                  <td class="px-3 py-1.5">
+                    <a href="/moduli/ceniki/<%= c.CENIK_ID %>/vrstica/<%= result.article.NIVO4_ID %>" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold">Vrstica</a>
+                  </td>
+                  <td class="px-3 py-1.5 text-right font-mono font-semibold"><%= c.CENIK_ID %></td>
+                  <td class="px-3 py-1.5 font-mono"><%= c.DATUM_SLO || '' %></td>
+                  <td class="px-3 py-1.5 font-medium text-slate-900"><%= c.CENIK_NAZIV %></td>
+                  <td class="px-3 py-1.5 text-right font-mono"><%= c.STROSKOVNO_ID %></td>
+                  <td class="px-3 py-1.5"><%= c.STRM_NAZIV %></td>
+                  <td class="px-3 py-1.5 text-right font-mono font-semibold"><%= Number(c.CENA1 || 0).toFixed(2) %></td>
+                  <td class="px-3 py-1.5 text-right font-mono"><%= Number(c.CENA2 || 0).toFixed(2) %></td>
+                  <td class="px-3 py-1.5 text-right font-mono"><%= c.PLU ?? '' %></td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <% if (result.paketi.length > 0) { %>
+        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="px-4 py-2 bg-indigo-50 border-b border-indigo-200 text-xs font-bold text-indigo-900">Paketne sestave cenikov (CENIKVR_VR)</div>
+          <div class="overflow-x-auto">
+            <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="where-used-paketi">
+              <thead class="bg-indigo-900 text-white">
+                <tr>
+                  <th class="px-3 py-2 text-left" data-no-filter="1">Akcija</th>
+                  <th class="px-3 py-2 text-right">Cenik ID</th>
+                  <th class="px-3 py-2 text-left">Datum</th>
+                  <th class="px-3 py-2 text-left">STRM</th>
+                  <th class="px-3 py-2 text-right">Paket NIVO4</th>
+                  <th class="px-3 py-2 text-left">Naziv paketa</th>
+                  <th class="px-3 py-2 text-right">Količina</th>
+                  <th class="px-3 py-2 text-right">Cena 1</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <% result.paketi.forEach(function(p) { %>
+                  <tr class="hover:bg-indigo-50/40">
+                    <td class="px-3 py-1.5">
+                      <a href="/moduli/ceniki/<%= p.CENIK_ID %>/vrstica/<%= p.PAKET_NIVO4_ID %>" class="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">Odpri paket</a>
+                    </td>
+                    <td class="px-3 py-1.5 text-right font-mono"><%= p.CENIK_ID %></td>
+                    <td class="px-3 py-1.5 font-mono"><%= p.DATUM_SLO || '' %></td>
+                    <td class="px-3 py-1.5">[<%= p.STROSKOVNO_ID %>] <%= p.STRM_NAZIV %></td>
+                    <td class="px-3 py-1.5 text-right font-mono font-semibold"><%= p.PAKET_NIVO4_ID %></td>
+                    <td class="px-3 py-1.5 font-medium"><%= p.PAKET_NAZIV %></td>
+                    <td class="px-3 py-1.5 text-right font-mono"><%= Number(p.KOLICINA || 0).toFixed(3) %></td>
+                    <td class="px-3 py-1.5 text-right font-mono"><%= Number(p.CENA1 || 0).toFixed(2) %></td>
+                  </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      <% } %>
+    </div>
+
+    <!-- 3. Jedilni listi -->
+    <div x-show="tab === 'jedilni'" x-cloak class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="where-used-jedilni">
+          <thead class="bg-slate-800 text-white">
+            <tr>
+              <th class="px-3 py-2 text-left" data-no-filter="1">Akcija</th>
+              <th class="px-3 py-2 text-right">Jedilni ID</th>
+              <th class="px-3 py-2 text-left">Datum</th>
+              <th class="px-3 py-2 text-right">STRM</th>
+              <th class="px-3 py-2 text-left">Naziv STRM</th>
+              <th class="px-3 py-2 text-left">Naziv jedilnika</th>
+              <th class="px-3 py-2 text-right">Količina</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <% if (!result.jedilni.length) { %>
+              <tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Artikel ni uporabljen v jedilnih listih za izbrano obdobje.</td></tr>
+            <% } %>
+            <% result.jedilni.forEach(function(j) { %>
+              <tr class="hover:bg-blue-50/50">
+                <td class="px-3 py-1.5">
+                  <a href="/moduli/jedilni-listi/<%= j.JEDILNI_ID %>" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold">Odpri</a>
+                </td>
+                <td class="px-3 py-1.5 text-right font-mono font-semibold"><%= j.JEDILNI_ID %></td>
+                <td class="px-3 py-1.5 font-mono"><%= j.DATUM_SLO || '' %></td>
+                <td class="px-3 py-1.5 text-right font-mono"><%= j.STR_MESTO_ID %></td>
+                <td class="px-3 py-1.5"><%= j.STRM_NAZIV %></td>
+                <td class="px-3 py-1.5 font-medium"><%= j.JEDILNI_NAZIV %></td>
+                <td class="px-3 py-1.5 text-right font-mono"><%= Number(j.KOLICINA || 0).toFixed(4) %></td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 4. NIVO5 & NIVO4A -->
+    <div x-show="tab === 'nivo5'" x-cloak class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700">Črtne kode / Dobavitelji (NIVO4BAR)</div>
+        <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="where-used-nivo5">
+          <thead class="bg-slate-800 text-white">
+            <tr>
+              <th class="px-3 py-2 text-left">Črtna koda</th>
+              <th class="px-3 py-2 text-left">Naziv</th>
+              <th class="px-3 py-2 text-left">Dobavitelj</th>
+              <th class="px-3 py-2 text-right">Cena</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <% if (!result.barCodes.length) { %>
+              <tr><td colspan="4" class="px-4 py-6 text-center text-slate-400">Brez povezanih NIVO4BAR zapisov.</td></tr>
+            <% } %>
+            <% result.barCodes.forEach(function(b) { %>
+              <tr>
+                <td class="px-3 py-1.5 font-mono font-semibold"><%= b.BAR_CODE %></td>
+                <td class="px-3 py-1.5"><%= b.NAZIV || '' %></td>
+                <td class="px-3 py-1.5">[<%= b.PARTNER_ID %>] <%= b.PARTNER_NAZIV || '' %></td>
+                <td class="px-3 py-1.5 text-right font-mono"><%= Number(b.CENA || 0).toFixed(2) %></td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700">Nabavni artikli (NIVO4A)</div>
+        <table class="min-w-full text-xs divide-y divide-slate-200" data-grid-filter="true" data-grid-id="where-used-nivo4a">
+          <thead class="bg-slate-800 text-white">
+            <tr>
+              <th class="px-3 py-2 text-right">NIVO4A ID</th>
+              <th class="px-3 py-2 text-left">Naziv</th>
+              <th class="px-3 py-2 text-right">EM</th>
+              <th class="px-3 py-2 text-center">V uporabi</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <% if (!result.nivo4a.length) { %>
+              <tr><td colspan="4" class="px-4 py-6 text-center text-slate-400">Brez povezanih NIVO4A zapisov.</td></tr>
+            <% } %>
+            <% result.nivo4a.forEach(function(a) { %>
+              <tr>
+                <td class="px-3 py-1.5 text-right font-mono font-semibold"><%= a.NIVO4A_ID %></td>
+                <td class="px-3 py-1.5"><%= a.NAZIV || '' %></td>
+                <td class="px-3 py-1.5 text-right font-mono"><%= a.ENOTA_MERE_ID ?? '' %></td>
+                <td class="px-3 py-1.5 text-center"><%= a.V_UPORABI %></td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <script>
+      window.getRosAiScreenContext = function () {
+        return {
+          nivo4Id: <%= Number(result.article.NIVO4_ID || 0) %>,
+          nivo4Naziv: <%- JSON.stringify(result.article.NAZIV || '') %>,
+          whereUsedCounts: <%- JSON.stringify(result.counts) %>
+        };
+      };
+    </script>
+  <% } %>
+</div>
